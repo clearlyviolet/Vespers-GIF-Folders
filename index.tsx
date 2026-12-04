@@ -2146,23 +2146,82 @@ function getMediaCacheSizeLabel(): string {
  * friend gets the files even if links die) as a Blob, one entry at a time - so it
  * never needs one giant string or every file in memory at once.
  */
+async function getBackupMedia(entry: GifEntry): Promise<{ blob: Blob; mimeType: string; } | null> {
+    try {
+        let blob = isCachedSrc(entry.mediaSrc) ? await requestBlob(entry.mediaSrc) : null;
+        let mimeType = getCacheEntry(entry.mediaSrc)?.mimeType || blob?.type || "";
+        if (!blob && !isLocalSrc(entry.mediaSrc)) {
+            const downloaded = await downloadBytes(entry.mediaSrc, MAX_CACHED_BYTES);
+            if (downloaded?.bytes?.length && downloaded.bytes.length <= MAX_CACHED_BYTES) {
+                mimeType = downloaded.mimeType || "application/octet-stream";
+                blob = new Blob([downloaded.bytes as BlobPart], { type: mimeType });
+            }
+        }
+        if (!mimeType || mimeType === "application/octet-stream") {
+            const cleanUrl = entry.mediaSrc.split("?")[0].split("#")[0].toLowerCase();
+            const extension = cleanUrl.split(".").pop() || "";
+            const inferredTypes: Record<string, string> = {
+                gif: "image/gif", webp: "image/webp", png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
+                mp4: "video/mp4", m4v: "video/x-m4v", mov: "video/quicktime",
+                webm: "video/webm", avi: "video/x-msvideo", mkv: "video/x-matroska"
+            };
+            mimeType = inferredTypes[extension] || mimeType;
+        }
+        if (!blob || blob.size === 0) return null;
+        return { blob, mimeType: mimeType || blob.type || "application/octet-stream" };
+    } catch (e) {
+        logger.warn("Couldn't include media in backup", entry.name, e);
+        return null;
+    }
+}
+
 async function serializeFolder(name: string, includeCache = true): Promise<Blob> {
-    let out = new Blob([`{"type":"GifFoldersExport","version":2,"exportedAt":${Date.now()},"folders":{${JSON.stringify(name)}:[`]);
+    let out = new Blob(['{"type":"GifFoldersExport","version":2,"exportedAt":' + Date.now() + ',"folders":{' + JSON.stringify(name) + ':[' ]);
     let first = true;
     for (const e of cache[name] ?? []) {
         const item: Record<string, unknown> = { name: e.name, shareSrc: e.shareSrc, mediaSrc: e.mediaSrc, addedAt: e.addedAt };
-        if (includeCache && isCachedSrc(e.mediaSrc)) {
-            const blob = await requestBlob(e.mediaSrc);
-            if (blob) {
-                const mimeType = getCacheEntry(e.mediaSrc)?.mimeType || blob.type || "application/octet-stream";
-                item.dataUrl = bytesToDataUrl(new Uint8Array(await blob.arrayBuffer()), mimeType);
-            }
+        if (includeCache) {
+            const media = await getBackupMedia(e);
+            if (media) item.dataUrl = bytesToDataUrl(new Uint8Array(await media.blob.arrayBuffer()), media.mimeType);
         }
-        // Appending to a Blob keeps earlier parts out of the JS heap
         out = new Blob([out, (first ? "" : ",") + JSON.stringify(item)]);
         first = false;
     }
     return new Blob([out, "]}}"], { type: "application/json" });
+}
+
+async function serializeLibrary(onProgress?: (done: number, total: number) => void): Promise<{ blob: Blob; embedded: number; linkOnly: number; total: number; }> {
+    const names = getFolderNames();
+    const total = names.reduce((sum, name) => sum + (cache[name]?.length ?? 0), 0);
+    let out = new Blob(['{"type":"GifFoldersExport","version":2,"exportedAt":' + Date.now() + ',"folders":{' ]);
+    let firstFolder = true;
+    let done = 0;
+    let embedded = 0;
+    let linkOnly = 0;
+    for (const name of names) {
+        out = new Blob([out, (firstFolder ? "" : ",") + JSON.stringify(name) + ":[" ]);
+        firstFolder = false;
+        let firstEntry = true;
+        for (const entry of cache[name] ?? []) {
+            const item: Record<string, unknown> = { name: entry.name, shareSrc: entry.shareSrc, mediaSrc: entry.mediaSrc, addedAt: entry.addedAt };
+            const media = await getBackupMedia(entry);
+            if (media) {
+                item.dataUrl = bytesToDataUrl(new Uint8Array(await media.blob.arrayBuffer()), media.mimeType);
+                embedded++;
+            } else linkOnly++;
+            out = new Blob([out, (firstEntry ? "" : ",") + JSON.stringify(item)]);
+            firstEntry = false;
+            done++;
+            onProgress?.(done, total);
+        }
+        out = new Blob([out, "]"]);
+    }
+    return {
+        blob: new Blob([out, "}}"], { type: "application/json" }),
+        embedded,
+        linkOnly,
+        total
+    };
 }
 
 function downloadBlob(filename: string, blob: Blob) {
@@ -2195,15 +2254,12 @@ async function exportFolderToJson(name: string) {
  * URL-only guess can label the exported file with the wrong extension. Falls
  * back to the old URL-pattern guess only when no mime type is available. */
 function deriveExportFilename(entry: GifEntry, mimeType?: string | null): string {
-    const urlVideoExt = videoUrlExt(entry.mediaSrc);
-    const ext = mimeType === "image/webp" ? ".webp"
-        : mimeType === "image/gif" ? ".gif"
-            : mimeType && VIDEO_MIME_TO_EXT[mimeType] ? VIDEO_MIME_TO_EXT[mimeType]
-                : WebpExtRegex.test(entry.mediaSrc) ? ".webp"
-                    : urlVideoExt ? `.${urlVideoExt}`
-                        : ".gif";
-    const base = entry.name?.trim() || "gif";
-    return new RegExp(`\\${ext}$`, "i").test(base) ? base : base + ext;
+    const imageExt: Record<string, string> = { "image/gif": ".gif", "image/webp": ".webp", "image/png": ".png", "image/jpeg": ".jpg" };
+    const urlExt = /\.(gif|webp|png|jpe?g|mp4|webm|mov|m4v|avi|mkv)(?:$|\?)/i.exec(entry.mediaSrc)?.[1]?.toLowerCase();
+    const extFromUrl = urlExt === "jpeg" ? ".jpg" : urlExt ? "." + urlExt : null;
+    const ext = (mimeType && imageExt[mimeType]) || (mimeType && VIDEO_MIME_TO_EXT[mimeType]) || extFromUrl || ".gif";
+    const base = entry.name?.trim() || "media";
+    return base.toLowerCase().endsWith(ext.toLowerCase()) ? base : base + ext;
 }
 
 /**
@@ -2350,159 +2406,330 @@ interface RawImportedGif {
     dataUrl?: unknown;
 }
 
-async function importFromJson(text: string) {
-    let parsed: unknown;
-    try {
-        parsed = JSON.parse(text);
-    } catch {
-        showToast({ text: "That file isn't a valid GIF Folders export", variant: "critical" });
-        return;
+/**
+ * Reads one JSON value at a time from a File stream. A full library backup can
+ * exceed V8's maximum string length, so importing it with file.text() + JSON.parse()
+ * would fail even when the JSON itself is perfectly valid.
+ */
+class JsonFileStreamReader {
+    private reader: ReadableStreamDefaultReader<Uint8Array>;
+    private decoder = new TextDecoder();
+    private buffer = "";
+    private offset = 0;
+    private finished = false;
+
+    constructor(stream: ReadableStream<Uint8Array>) {
+        this.reader = stream.getReader();
     }
 
-    if (typeof parsed !== "object" || parsed === null) {
-        showToast({ text: "That file isn't a valid GIF Folders export", variant: "critical" });
-        return;
+    private async fill(): Promise<boolean> {
+        while (this.offset >= this.buffer.length && !this.finished) {
+            const { value, done } = await this.reader.read();
+            this.buffer = this.decoder.decode(value, { stream: !done });
+            this.offset = 0;
+            this.finished = done;
+        }
+        return this.offset < this.buffer.length;
     }
-    const folders = (parsed as Record<string, unknown>).folders;
-    if (!folders || typeof folders !== "object") {
-        showToast({ text: "That file isn't a valid GIF Folders export", variant: "critical" });
-        return;
-    }
 
-    let importedGifs = 0;
-    let touchedFolders = 0;
-
-    for (const [name, rawEntries] of Object.entries(folders as Record<string, unknown>)) {
-        if (!Array.isArray(rawEntries)) continue;
-        // Array.isArray's own type predicate widens to any[] regardless of the input
-        // type - re-annotating keeps every entry genuinely unknown below.
-        const entries: unknown[] = rawEntries;
-        if (!cache[name]) cache[name] = [];
-        touchedFolders++;
-
-        for (const rawItem of entries) {
-            const raw = rawItem as RawImportedGif | null | undefined;
-            // Support both the current export format and the older one where
-            // originalSrc/src did double duty as both the share link and preview url.
-            const shareSrc = typeof raw?.shareSrc === "string" ? raw.shareSrc
-                : typeof raw?.originalSrc === "string" ? raw.originalSrc
-                : raw?.src;
-            if (typeof shareSrc !== "string" || !shareSrc) continue;
-            const mediaSrc = typeof raw?.mediaSrc === "string" ? raw.mediaSrc : shareSrc;
-
-            if (cache[name].some(g => g.shareSrc === shareSrc)) continue;
-
-            cache[name].push({
-                id: makeId(),
-                shareSrc,
-                mediaSrc,
-                name: typeof raw?.name === "string" && raw.name ? raw.name : bestDefaultName(shareSrc, mediaSrc),
-                addedAt: Date.now()
-            });
-            importedGifs++;
-
-            if (typeof raw?.dataUrl === "string" && raw.dataUrl.startsWith("data:")) {
-                const key = hashUrl(mediaSrc);
-                const parsed = isCachedId(key) ? null : parseDataUrl(raw.dataUrl);
-                // Same per-file limit as downloading - anything bigger is fetched from its link instead
-                if (parsed && parsed.bytes.length <= MAX_CACHED_BYTES) {
-                    const meta: MediaCacheEntry = {
-                        cachedAt: Date.now(),
-                        size: parsed.bytes.length,
-                        mimeType: parsed.mimeType,
-                        loopsForever: detectLoopsForever(parsed.bytes, parsed.mimeType, mediaSrc),
-                        src: mediaSrc,
-                        // A plugin-made file has no link to come back from - keep it like the original
-                        ...(isLocalSrc(mediaSrc) ? { pinned: true as const } : {})
-                    };
-                    const stored = await writeCacheEntry(key, meta, new Blob([parsed.bytes as BlobPart], { type: parsed.mimeType }));
-                    if (stored) mediaCache[key] = meta;
-                }
-            }
+    private async skipWhitespace(): Promise<void> {
+        while (await this.fill()) {
+            if (!/\s/.test(this.buffer[this.offset])) return;
+            this.offset++;
         }
     }
 
-    await persist();
-    // Imported files count toward the cache budget like any other
-    const evicted = evictOldMediaCacheEntries(0);
-    if (evicted.length > 0) await deleteMediaCacheEntries(evicted);
-    notify();
-
-    showToast({ text: `Imported ${importedGifs} GIF(s) into ${touchedFolders} folder(s)`, variant: "success" });
-}
-
-// Imports real .gif files from disk into the currently selected folder. Each file
-// is stored as a pinned local media entry, so it remains available offline and is
-// uploaded as a fresh attachment when sent to chat.
-async function importGifFiles(files: File[], folderName: string) {
-    if (!folderName) {
-        showToast({ text: "Create a folder before importing GIF files", variant: "critical" });
-        return;
+    async peek(): Promise<string> {
+        await this.skipWhitespace();
+        return await this.fill() ? this.buffer[this.offset] : "";
     }
 
-    if (!cache[folderName]) cache[folderName] = [];
+    async expect(expected: string): Promise<void> {
+        const actual = await this.peek();
+        if (actual !== expected) throw new Error("Expected " + expected + " but found " + (actual || "end of file"));
+        this.offset++;
+    }
+
+    async readValueRaw(): Promise<string> {
+        await this.skipWhitespace();
+        if (!(await this.fill())) throw new Error("Unexpected end of JSON file");
+        const first = this.buffer[this.offset];
+        if (first === '"') return this.readStringRaw();
+        if (first === "{" || first === "[") return this.readCompositeRaw();
+        return this.readPrimitiveRaw();
+    }
+
+    private async readStringRaw(): Promise<string> {
+        const parts = ['"'];
+        this.offset++;
+        let escaped = false;
+        while (await this.fill()) {
+            const start = this.offset;
+            let i = start;
+            while (i < this.buffer.length) {
+                const c = this.buffer[i];
+                if (escaped) escaped = false;
+                else if (c === "\\") escaped = true;
+                else if (c === '"') {
+                    parts.push(this.buffer.slice(start, i + 1));
+                    this.offset = i + 1;
+                    return parts.join("");
+                }
+                i++;
+            }
+            parts.push(this.buffer.slice(start));
+            this.offset = this.buffer.length;
+        }
+        throw new Error("Unterminated JSON string");
+    }
+
+    private async readCompositeRaw(): Promise<string> {
+        const parts: string[] = [];
+        const stack: string[] = [];
+        let inString = false;
+        let escaped = false;
+        while (await this.fill()) {
+            const start = this.offset;
+            let i = start;
+            while (i < this.buffer.length) {
+                const c = this.buffer[i];
+                if (inString) {
+                    if (escaped) escaped = false;
+                    else if (c === "\\") escaped = true;
+                    else if (c === '"') inString = false;
+                } else if (c === '"') {
+                    inString = true;
+                } else if (c === "{") {
+                    stack.push("}");
+                } else if (c === "[") {
+                    stack.push("]");
+                } else if (c === "}" || c === "]") {
+                    if (stack.pop() !== c) throw new Error("Mismatched JSON brackets");
+                    if (stack.length === 0) {
+                        parts.push(this.buffer.slice(start, i + 1));
+                        this.offset = i + 1;
+                        return parts.join("");
+                    }
+                }
+                i++;
+            }
+            parts.push(this.buffer.slice(start));
+            this.offset = this.buffer.length;
+        }
+        throw new Error("Unterminated JSON object or array");
+    }
+
+    private async readPrimitiveRaw(): Promise<string> {
+        const parts: string[] = [];
+        while (await this.fill()) {
+            const start = this.offset;
+            let i = start;
+            while (i < this.buffer.length) {
+                const c = this.buffer[i];
+                if (c === "," || c === "]" || c === "}" || c === " " || c === "\t" || c === "\r" || c === "\n") break;
+                i++;
+            }
+            if (i < this.buffer.length) {
+                parts.push(this.buffer.slice(start, i));
+                this.offset = i;
+                return parts.join("");
+            }
+            parts.push(this.buffer.slice(start));
+            this.offset = this.buffer.length;
+        }
+        return parts.join("");
+    }
+
+    async cancel(): Promise<void> {
+        try {
+            await this.reader.cancel();
+        } catch {
+            // The stream may already have completed or errored.
+        }
+    }
+}
+
+async function importFromJson(file: File) {
+    let importedGifs = 0;
+    let touchedFolders = 0;
+    let foundFolders = false;
+    const reader = new JsonFileStreamReader(file.stream());
+
+    try {
+        await reader.expect("{");
+        let firstProperty = true;
+        while (await reader.peek() !== "}") {
+            if (!firstProperty) await reader.expect(",");
+            firstProperty = false;
+
+            const property = JSON.parse(await reader.readValueRaw());
+            if (typeof property !== "string") throw new Error("Invalid export property name");
+            await reader.expect(":");
+
+            if (property !== "folders") {
+                await reader.readValueRaw();
+                continue;
+            }
+            if (foundFolders) throw new Error("Duplicate folders property");
+            foundFolders = true;
+
+            await reader.expect("{");
+            let firstFolder = true;
+            while (await reader.peek() !== "}") {
+                if (!firstFolder) await reader.expect(",");
+                firstFolder = false;
+
+                const name = JSON.parse(await reader.readValueRaw());
+                if (typeof name !== "string") throw new Error("Invalid folder name");
+                await reader.expect(":");
+
+                if (await reader.peek() !== "[") {
+                    await reader.readValueRaw();
+                    continue;
+                }
+
+                await reader.expect("[");
+                if (!cache[name]) cache[name] = [];
+                touchedFolders++;
+
+                let firstEntry = true;
+                while (await reader.peek() !== "]") {
+                    if (!firstEntry) await reader.expect(",");
+                    firstEntry = false;
+
+                    const rawItem = JSON.parse(await reader.readValueRaw()) as unknown;
+                    const raw = rawItem as RawImportedGif | null | undefined;
+                    // Support both the current export format and the older one where
+                    // originalSrc/src did double duty as both the share link and preview url.
+                    const shareSrc = typeof raw?.shareSrc === "string" ? raw.shareSrc
+                        : typeof raw?.originalSrc === "string" ? raw.originalSrc
+                        : raw?.src;
+                    if (typeof shareSrc !== "string" || !shareSrc) continue;
+                    const mediaSrc = typeof raw?.mediaSrc === "string" ? raw.mediaSrc : shareSrc;
+
+                    if (cache[name].some(g => g.shareSrc === shareSrc)) continue;
+
+                    cache[name].push({
+                        id: makeId(),
+                        shareSrc,
+                        mediaSrc,
+                        name: typeof raw?.name === "string" && raw.name ? raw.name : bestDefaultName(shareSrc, mediaSrc),
+                        addedAt: Date.now()
+                    });
+                    importedGifs++;
+
+                    if (typeof raw?.dataUrl === "string" && raw.dataUrl.startsWith("data:")) {
+                        const key = hashUrl(mediaSrc);
+                        const parsed = isCachedId(key) ? null : parseDataUrl(raw.dataUrl);
+                        // Same per-file limit as downloading - anything bigger is fetched from its link instead.
+                        if (parsed && parsed.bytes.length <= MAX_CACHED_BYTES) {
+                            const meta: MediaCacheEntry = {
+                                cachedAt: Date.now(),
+                                size: parsed.bytes.length,
+                                mimeType: parsed.mimeType,
+                                loopsForever: detectLoopsForever(parsed.bytes, parsed.mimeType, mediaSrc),
+                                src: mediaSrc,
+                                // Restored backup bytes are intentional local copies; keep them available offline.
+                                pinned: true
+                            };
+                            const stored = await writeCacheEntry(key, meta, new Blob([parsed.bytes as BlobPart], { type: parsed.mimeType }));
+                            if (stored) mediaCache[key] = meta;
+                        }
+                    }
+                }
+                await reader.expect("]");
+            }
+            await reader.expect("}");
+        }
+        await reader.expect("}");
+        if (await reader.peek() !== "") throw new Error("Unexpected content after JSON export");
+        if (!foundFolders) throw new Error("Missing folders property");
+
+        await persist();
+        const evicted = evictOldMediaCacheEntries(0);
+        if (evicted.length > 0) await deleteMediaCacheEntries(evicted);
+        notify();
+        showToast({ text: "Imported " + importedGifs + " media item(s) into " + touchedFolders + " folder(s)", variant: "success" });
+    } catch (e) {
+        logger.error("Failed to import GIF Folders JSON backup", e);
+        if (importedGifs > 0 || touchedFolders > 0) await persist();
+        const message = importedGifs > 0
+            ? "Import stopped after " + importedGifs + " item(s). The backup may be incomplete or damaged."
+            : "That file isn't a valid GIF Folders export";
+        showToast({ text: message, variant: "critical" });
+    } finally {
+        await reader.cancel();
+    }
+}
+
+function getImportedMediaMimeType(fileName: string, bytes: Uint8Array): string | null {
+    const ext = /\.([a-z0-9]+)$/i.exec(fileName)?.[1]?.toLowerCase();
+    if (!ext || bytes.length < 4) return null;
+    const ascii = (start: number, length: number) => String.fromCharCode(...bytes.subarray(start, start + length));
+    const has = (...values: number[]) => values.every((value, index) => bytes[index] === value);
+    switch (ext) {
+        case "gif": return ascii(0, 6) === "GIF87a" || ascii(0, 6) === "GIF89a" ? "image/gif" : null;
+        case "webp": return bytes.length >= 12 && ascii(0, 4) === "RIFF" && ascii(8, 4) === "WEBP" ? "image/webp" : null;
+        case "png": return bytes.length >= 8 && has(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a) ? "image/png" : null;
+        case "jpg":
+        case "jpeg": return has(0xff, 0xd8, 0xff) ? "image/jpeg" : null;
+        case "mp4": return bytes.length >= 12 && ascii(4, 4) === "ftyp" ? "video/mp4" : null;
+        case "m4v": return bytes.length >= 12 && ascii(4, 4) === "ftyp" ? "video/x-m4v" : null;
+        case "mov": return bytes.length >= 12 && ascii(4, 4) === "ftyp" ? "video/quicktime" : null;
+        case "webm": return has(0x1a, 0x45, 0xdf, 0xa3) ? "video/webm" : null;
+        case "mkv": return has(0x1a, 0x45, 0xdf, 0xa3) ? "video/x-matroska" : null;
+        case "avi": return bytes.length >= 12 && ascii(0, 4) === "RIFF" && ascii(8, 4) === "AVI " ? "video/x-msvideo" : null;
+        default: return null;
+    }
+}
+
+async function importMediaFiles(files: File[], folderForFile: (file: File) => string) {
     let imported = 0;
     let skipped = 0;
-
+    const touchedFolders = new Set<string>();
     for (const file of files) {
         try {
-            if (!/\.gif$/i.test(file.name) || file.size === 0 || file.size > MAX_CACHED_BYTES) {
-                skipped++;
-                continue;
-            }
-
+            if (file.size === 0 || file.size > MAX_CACHED_BYTES) { skipped++; continue; }
             const bytes = new Uint8Array(await file.arrayBuffer());
-            const signature = String.fromCharCode(...bytes.subarray(0, 6));
-            if (signature !== "GIF87a" && signature !== "GIF89a") {
-                skipped++;
-                continue;
-            }
-
+            const mimeType = getImportedMediaMimeType(file.name, bytes);
+            if (!mimeType) { skipped++; continue; }
+            const folderName = folderForFile(file).trim();
+            if (!folderName) { skipped++; continue; }
+            if (!cache[folderName]) cache[folderName] = [];
+            touchedFolders.add(folderName);
             const src = LOCAL_SRC_PREFIX + makeId() + "/" + encodeURIComponent(file.name);
             const key = hashUrl(src);
-            const blob = new Blob([bytes as BlobPart], { type: "image/gif" });
+            const blob = new Blob([bytes as BlobPart], { type: mimeType });
             const meta: MediaCacheEntry = {
                 cachedAt: Date.now(),
                 size: blob.size,
-                mimeType: "image/gif",
-                loopsForever: detectLoopsForever(bytes, "image/gif", src),
+                mimeType,
+                loopsForever: detectLoopsForever(bytes, mimeType, src),
                 src,
                 pinned: true
             };
             const stored = await writeCacheEntry(key, meta, blob);
-            if (!stored) {
-                skipped++;
-                continue;
-            }
-
+            if (!stored) { skipped++; continue; }
             mediaCache[key] = meta;
             storeCachedBlob(key, stored);
-            cache[folderName].push({
-                id: makeId(),
-                shareSrc: src,
-                mediaSrc: src,
-                name: file.name,
-                addedAt: Date.now()
-            });
+            cache[folderName].push({ id: makeId(), shareSrc: src, mediaSrc: src, name: file.name, addedAt: Date.now() });
             imported++;
         } catch (e) {
-            logger.warn("Couldn't import GIF file", file.name, e);
+            logger.warn("Couldn't import media file", file.name, e);
             skipped++;
         }
     }
-
     if (imported > 0) {
         await persist();
         const evicted = evictOldMediaCacheEntries(0);
         if (evicted.length > 0) await deleteMediaCacheEntries(evicted);
         notify();
     }
-
-    const skippedNote = skipped > 0 ? " (" + skipped + " skipped: invalid GIF or over 20 MB)" : "";
+    const skippedNote = skipped > 0 ? " (" + skipped + " ignored: unsupported, invalid or over 20 MB)" : "";
     showToast({
         text: imported > 0
-            ? "Imported " + imported + " GIF(s) into " + folderName + skippedNote
-            : "No GIFs imported" + skippedNote,
+            ? "Imported " + imported + " media file(s) into " + touchedFolders.size + " folder(s)" + skippedNote
+            : "No media files imported" + skippedNote,
         variant: imported > 0 ? "success" : "critical"
     });
 }
@@ -6054,6 +6281,7 @@ function ManagerModal({ modalProps }: { modalProps: RenderModalProps; }) {
     const [isFindingDuplicates, setIsFindingDuplicates] = useState(false);
     const [moveDestination, setMoveDestination] = useState("");
     const fileInputRef = React.useRef<HTMLInputElement>(null);
+    const folderInputRef = React.useRef<HTMLInputElement>(null);
 
     // Holding Ctrl (e.g. for instant send) or Shift normally stops the wheel from
     // scrolling the grid: Discord uses Ctrl+wheel for zoom, and Chromium turns
@@ -7023,17 +7251,71 @@ function ManagerModal({ modalProps }: { modalProps: RenderModalProps; }) {
         const files = Array.from(e.target.files ?? []);
         e.target.value = "";
         if (files.length === 0) return;
-
         const jsonFiles = files.filter(file => /\.json$/i.test(file.name));
-        const gifFiles = files.filter(file => /\.gif$/i.test(file.name));
-        const unsupported = files.length - jsonFiles.length - gifFiles.length;
-
-        for (const file of jsonFiles) {
-            await importFromJson(await file.text());
+        const mediaFiles = files.filter(file => MediaExtRegex.test(file.name));
+        const unsupported = files.length - jsonFiles.length - mediaFiles.length;
+        for (const file of jsonFiles) await importFromJson(file);
+        if (mediaFiles.length > 0) {
+            if (!currentFolder) showToast({ text: "Create or select a folder before importing individual media files", variant: "critical" });
+            else await importMediaFiles(mediaFiles, () => currentFolder);
         }
-        if (gifFiles.length > 0) await importGifFiles(gifFiles, currentFolder);
-        if (unsupported > 0) {
-            showToast({ text: unsupported + " unsupported file(s). Choose .gif or .json files.", variant: "critical" });
+        if (unsupported > 0) showToast({ text: unsupported + " unsupported file(s) ignored. Supported: JSON, GIF, WebP, PNG, JPEG, MP4, WebM, MOV, M4V, AVI and MKV.", variant: "critical" });
+    }
+
+    async function handleImportExportedFolder(e: React.ChangeEvent<HTMLInputElement>) {
+        const files = Array.from(e.target.files ?? []);
+        e.target.value = "";
+        if (files.length === 0) return;
+        const mediaFiles = files.filter(file => MediaExtRegex.test(file.name));
+        const unsupported = files.length - mediaFiles.length;
+        if (mediaFiles.length === 0) {
+            showToast({ text: "No supported media files found in that folder", variant: "critical" });
+            return;
+        }
+        const folderForFile = (file: File) => {
+            const relativePath = (file as File & { webkitRelativePath?: string; }).webkitRelativePath || file.name;
+            const parts = relativePath.replace(/\\/g, "/").split("/").filter(Boolean);
+            if (parts.length >= 3) return parts[1];
+            if (parts.length === 2) return parts[0];
+            return currentFolder;
+        };
+        await importMediaFiles(mediaFiles, folderForFile);
+        if (unsupported > 0) showToast({ text: unsupported + " non-media file(s) ignored while importing the exported folders", variant: "default" });
+    }
+
+    function openExportedFolderPicker() {
+        const input = folderInputRef.current as (HTMLInputElement & { webkitdirectory?: boolean; }) | null;
+        if (!input) return;
+        input.webkitdirectory = true;
+        input.setAttribute("webkitdirectory", "");
+        input.setAttribute("directory", "");
+        input.click();
+    }
+
+    async function handleExportLibraryBackup() {
+        if (isExporting) return;
+        const totalCount = getFolderNames().reduce((sum, name) => sum + (cache[name]?.length ?? 0), 0);
+        if (totalCount === 0) {
+            showToast({ text: "No media saved yet", variant: "critical" });
+            return;
+        }
+        setIsExporting(true);
+        setExportProgress({ done: 0, total: totalCount });
+        try {
+            const result = await serializeLibrary((done, total) => setExportProgress({ done, total }));
+            const date = new Date().toISOString().slice(0, 10);
+            downloadBlob("Vespers-GIF-Folders-Backup-" + date + ".giffolders.json", result.blob);
+            const warning = result.linkOnly > 0 ? " " + result.linkOnly + " item(s) could only be saved as links." : "";
+            showToast({
+                text: "Library backup created: " + result.embedded + "/" + result.total + " media file(s) embedded." + warning,
+                variant: result.linkOnly > 0 ? "warning" : "success"
+            });
+        } catch (e) {
+            logger.error("Library backup failed", e);
+            showToast({ text: "Couldn't create library backup - see console for details", variant: "critical" });
+        } finally {
+            setIsExporting(false);
+            setExportProgress(null);
         }
     }
 
@@ -7051,7 +7333,7 @@ function ManagerModal({ modalProps }: { modalProps: RenderModalProps; }) {
 
         const totalCount = getFolderNames().reduce((sum, name) => sum + (cache[name]?.length ?? 0), 0);
         if (totalCount === 0) {
-            showToast({ text: "No GIFs saved yet", variant: "critical" });
+            showToast({ text: "No media files saved yet", variant: "critical" });
             return;
         }
 
@@ -7069,7 +7351,7 @@ function ManagerModal({ modalProps }: { modalProps: RenderModalProps; }) {
         try {
             const result = await exportAllFoldersToDisk(basePath, (done, total) => setExportProgress({ done, total }));
             const skippedNote = result.skipped > 0 ? ` (${result.skipped} skipped - dead links or download failures)` : "";
-            showToast({ text: `Exported ${result.written} GIF(s) to ${basePath}${skippedNote}`, variant: "success" });
+            showToast({ text: "Exported " + result.written + " media file(s) to " + basePath + skippedNote, variant: "success" });
         } catch (e) {
             logger.error("Export to disk failed", e);
             showToast({ text: "Couldn't export - see console for details", variant: "critical" });
@@ -7129,11 +7411,12 @@ function ManagerModal({ modalProps }: { modalProps: RenderModalProps; }) {
                 <input
                     ref={fileInputRef}
                     type="file"
-                    accept=".json,.gif,application/json,image/gif"
+                    accept=".json,.gif,.webp,.png,.jpg,.jpeg,.mp4,.webm,.mov,.m4v,.avi,.mkv,application/json,image/*,video/*"
                     multiple
                     style={{ display: "none" }}
                     onChange={handleImportFile}
                 />
+                <input ref={folderInputRef} type="file" multiple style={{ display: "none" }} onChange={handleImportExportedFolder} />
                 <div className="vc-gif-folders-toolbar-primary">
                     <div className="vc-gif-folders-toolbar-context">
                         <span className="vc-gif-folders-toolbar-eyebrow">
@@ -7184,6 +7467,7 @@ function ManagerModal({ modalProps }: { modalProps: RenderModalProps; }) {
                     <div className="vc-gif-folders-toolbar-group">
                         <span className="vc-gif-folders-toolbar-group-label">{tr(language, "IMPORT", "IMPORTAR")}</span>
                         <Button variant="secondary" size="xs" onClick={() => fileInputRef.current?.click()}>{tr(language, "From file", "De arquivo")}</Button>
+                        <Button variant="secondary" size="xs" onClick={openExportedFolderPicker}>{tr(language, "Import exported folder", "Importar pasta exportada")}</Button>
                         <Button variant="secondary" size="xs" onClick={() => void importDiscordFavoriteGifs(currentFolder)} disabled={!currentFolder}>{tr(language, "Discord favorites", "Favoritos do Discord")}</Button>
                     </div>
                     <div className="vc-gif-folders-toolbar-group">
@@ -7198,8 +7482,11 @@ function ManagerModal({ modalProps }: { modalProps: RenderModalProps; }) {
                     </div>
                     <div className="vc-gif-folders-toolbar-group">
                         <span className="vc-gif-folders-toolbar-group-label">{tr(language, "LIBRARY", "BIBLIOTECA")}</span>
+                        <Button variant="secondary" size="xs" onClick={handleExportLibraryBackup} disabled={isExporting}>
+                            {isExporting && exportProgress ? tr(language, "Backing up (" + exportProgress.done + "/" + exportProgress.total + ")", "Criando backup (" + exportProgress.done + "/" + exportProgress.total + ")") : tr(language, "Backup JSON", "Backup JSON")}
+                        </Button>
                         <Button variant="secondary" size="xs" onClick={handleExportAllToDisk} disabled={isExporting}>
-                            {isExporting && exportProgress ? tr(language, `Exporting… (${exportProgress.done}/${exportProgress.total})`, `Exportando… (${exportProgress.done}/${exportProgress.total})`) : tr(language, "Export all", "Exportar tudo")}
+                            {isExporting && exportProgress ? tr(language, "Exporting (" + exportProgress.done + "/" + exportProgress.total + ")", "Exporting files (" + exportProgress.done + "/" + exportProgress.total + ")") : tr(language, "Export media", "Export files")}
                         </Button>
                         <Button variant="secondary" size="xs" onClick={clearMediaCache}>{tr(language, "Clear cache", "Limpar cache")} · {getMediaCacheSizeLabel()}</Button>
                     </div>

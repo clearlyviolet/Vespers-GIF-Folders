@@ -19,8 +19,16 @@ foreach ($name in $requiredBuildFiles) {
     }
 }
 $rendererText = Get-Content -LiteralPath (Join-Path $desktopSource "renderer.js") -Raw
-if (-not $rendererText.Contains("GifFolders_data_v3")) {
-    throw "The compiled renderer does not contain the Vesper GIF Folders plugin marker."
+$requiredPluginMarkers = @(
+    "GifFolders_data_v3",
+    "Backup JSON",
+    "Vespers-GIF-Folders-Backup-",
+    "Import exported folder"
+)
+foreach ($marker in $requiredPluginMarkers) {
+    if (-not $rendererText.Contains($marker)) {
+        throw "The compiled renderer is missing a required Vesper GIF Folders feature marker: $marker"
+    }
 }
 
 $equicordPackage = Get-Content -LiteralPath (Join-Path $EquicordRoot "package.json") -Raw | ConvertFrom-Json

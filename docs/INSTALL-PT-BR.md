@@ -32,6 +32,15 @@ A Vesper Edition é uma compilação personalizada do Equicord Desktop com o Ves
 
 Faça backup dos dados importantes antes de atualizar. Os dados e o cache do plugin são mantidos no armazenamento local do cliente, mas backups continuam sendo recomendados.
 
+## Fazer backup e restaurar a biblioteca
+
+1. Abra o Vesper's GIF Folders no Discord.
+2. Use **Backup JSON** para criar um único arquivo `.giffolders.json` com a biblioteca inteira. Ao restaurar, mídias incorporadas de até 20 MB por arquivo são armazenadas localmente; itens maiores ou indisponíveis dependem dos links originais.
+3. Na instalação de destino, use **De arquivo** e selecione o backup JSON.
+4. Para exportar mídias como arquivos comuns, use **Export files**. Depois, selecione a pasta exportada com **Importar pasta exportada** para recriar a estrutura de pastas.
+
+Guarde o arquivo JSON ou a pasta exportada em um local seguro. Os backups não são enviados para a nuvem automaticamente.
+
 ## Desinstalar
 
 1. Abra a pasta `%LOCALAPPDATA%\VesperEdition`.

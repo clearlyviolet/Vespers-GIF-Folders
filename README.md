@@ -36,11 +36,14 @@ See [the full Windows installation guide](docs/INSTALL-EN.md).
 - Import Discord's native GIF favorites.
 - Rename, search, reorder, move, and bulk-select saved items.
 - Cache media locally so saved items can continue working when source links expire or become unavailable.
-- Export and import folder data, and export media files for backup.
+- Create a portable full-library JSON backup and restore it in another Vesper Edition installation.
+- Export media files with folder names preserved, then import the exported folder structure or individual supported files.
 - Send several GIFs in succession without closing the manager.
 - Keyboard shortcut to open or close the manager (Alt+G by default).
 - Adjustable grid layout, preview behavior, and interface options.
 - Find duplicate entries using URL, exact-file, and visual-frame comparisons where the runtime supports image decoding.
+
+**Backup and restore:** `Backup JSON` creates one portable `.giffolders.json` file for the whole library. The importer restores embedded media up to the 20 MB per-file limit; larger or unavailable items depend on their original links. `Export files` writes media as regular files while preserving folders; use `Import exported folder` to restore that folder structure.
 
 ### Compatibility
 
@@ -107,11 +110,14 @@ Consulte o [guia completo de instalação em português](docs/INSTALL-PT-BR.md).
 - Importe os GIFs favoritos nativos do Discord.
 - Renomeie, pesquise, reordene, mova e selecione vários itens de uma só vez.
 - Armazene mídias em cache local para que os itens salvos continuem funcionando mesmo quando os links originais expirarem ou ficarem indisponíveis.
-- Exporte e importe os dados das pastas e exporte os arquivos de mídia para criar backups.
+- Crie um backup JSON portátil de toda a biblioteca e restaure-o em outra instalação da Vesper Edition.
+- Exporte os arquivos de mídia preservando os nomes das pastas e importe a estrutura exportada ou arquivos individuais compatíveis.
 - Envie vários GIFs em sequência sem precisar fechar o gerenciador.
 - Atalho de teclado para abrir ou fechar o gerenciador (Alt+G por padrão).
 - Ajuste a grade, o comportamento das prévias e outras opções da interface.
 - Encontre itens duplicados por URL, comparação exata de arquivos e comparação visual de quadros, quando o ambiente oferecer suporte à decodificação de imagens.
+
+**Backup e restauração:** `Backup JSON` cria um único arquivo `.giffolders.json` portátil com a biblioteca inteira. O importador restaura mídias incorporadas de até 20 MB por arquivo; itens maiores ou indisponíveis dependem dos links originais. `Export files` salva as mídias como arquivos comuns, preservando a estrutura das pastas; use `Importar pasta exportada` para restaurar essa estrutura.
 
 ### Compatibilidade
 

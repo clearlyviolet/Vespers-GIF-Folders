@@ -32,6 +32,15 @@ Vesper Edition is a custom Equicord Desktop build with Vesper's GIF Folders incl
 
 Back up important data before updating. Plugin data and cache are kept in the client's local storage, but backups are still recommended.
 
+## Back up and restore the library
+
+1. Open Vesper's GIF Folders in Discord.
+2. Use **Backup JSON** to create one `.giffolders.json` file for the entire library. During restore, embedded media up to 20 MB per item is stored locally; larger or unavailable items depend on their original links.
+3. On the destination installation, use **From file** and select the JSON backup.
+4. To export media as regular files, use **Export media**. Then select the exported folder with **Import exported folder** to recreate its folder structure.
+
+Keep the JSON backup or exported folder somewhere safe. Backups are not automatically uploaded to the cloud.
+
 ## Uninstall
 
 1. Open `%LOCALAPPDATA%\VesperEdition`.

@@ -6,7 +6,8 @@
 - Media cache files are stored locally using the plugin's native storage helper.
 - When caching or exporting media, the plugin requests the media URLs associated with saved entries.
 - The plugin does not provide a hosted account, cloud synchronization service, or remote analytics endpoint.
-- Exported backups may contain the media and folder names saved by the user. Store and share them carefully.
+- JSON library backups contain folder names, saved media links, and embedded media bytes when available. Restoring embedded media is limited to 20 MB per item; larger or unavailable items rely on their original links.
+- Disk exports contain the media files and folder names saved by the user. Store and share both backup formats carefully.
 
 ## Vesper Edition package
 
