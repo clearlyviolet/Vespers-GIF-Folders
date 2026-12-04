@@ -33,6 +33,7 @@ const MEDIA_DATA_PREFIX = "GifFolders_media_data_v2:";
 const MAX_CACHE_BYTES = 20 * 1024 * 1024;
 const MAX_IMPORT_BYTES = 200 * 1024 * 1024;
 const DEFAULT_FOLDERS = ["Favorites 1", "Favorites 2"];
+const TEXT_COLOR = "var(--text-default, var(--header-primary, #f2f3f5))";
 
 let folders = {};
 let folderOrder = [];
@@ -381,7 +382,7 @@ function buttonStyle(extra) {
         borderRadius: 8,
         padding: "8px 11px",
         background: "var(--background-secondary)",
-        color: "var(--text-normal)",
+        color: TEXT_COLOR,
         cursor: "pointer",
         fontSize: 12,
         fontWeight: 600
@@ -395,7 +396,7 @@ function inputStyle(extra) {
         borderRadius: 8,
         padding: "9px 11px",
         background: "var(--background-secondary)",
-        color: "var(--text-normal)",
+        color: TEXT_COLOR,
         fontSize: 13
     }, extra || {});
 }
@@ -439,9 +440,9 @@ function MediaTile({ entry, onSend, onRename, onRemove }) {
 
     return h("div", { style: { minWidth: 0, border: "1px solid var(--border-subtle)", borderRadius: 9, padding: 8, background: "var(--background-secondary)" } },
         h("div", { style: { minHeight: 112, display: "flex", alignItems: "center", justifyContent: "center" } }, preview),
-        h("div", { style: { marginTop: 7, fontSize: 12, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, entry.name),
+        h("div", { style: { marginTop: 7, fontSize: 12, fontWeight: 600, color: TEXT_COLOR, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, entry.name),
         h("div", { style: { display: "flex", gap: 5, marginTop: 7, flexWrap: "wrap" } },
-            h("button", { style: buttonStyle({ flex: 1 }), onClick: onSend }, "Insert"),
+            h("button", { style: buttonStyle({ flex: 1 }), onClick: onSend }, "Send"),
             h("button", { style: buttonStyle(), onClick: onRename }, "Rename"),
             h("button", { style: buttonStyle({ color: "var(--status-danger)" }), onClick: onRemove }, "Remove")
         )
@@ -518,10 +519,87 @@ function ManagerModal({ modalProps }) {
         refresh();
     }
 
-    function sendEntry(entry) {
-        Util.insertTextIntoChatInputBox(entry.shareSrc + " ");
-        modalProps.onClose();
-        toast("GIF link inserted into chat.", "success");
+    function isDiscordAttachmentUrl(url) {
+        try {
+            const parsed = new URL(url);
+            return /(^|\.)discordapp\.(?:com|net)$/i.test(parsed.hostname) && parsed.pathname.includes("/attachments/");
+        } catch {
+            return false;
+        }
+    }
+
+    function uploadFilename(entry, blob) {
+        let filename = "";
+        try {
+            filename = decodeURIComponent(new URL(entry.mediaSrc).pathname.split("/").pop() || "");
+        } catch {
+            // Use the content type below when the URL has no usable filename.
+        }
+
+        if (!/\.(gif|webp|png|jpe?g|mp4|webm|mov)$/i.test(filename)) {
+            const extensions = {
+                "image/gif": "gif",
+                "image/webp": "webp",
+                "image/png": "png",
+                "image/jpeg": "jpg",
+                "video/mp4": "mp4",
+                "video/webm": "webm",
+                "video/quicktime": "mov"
+            };
+            const extension = extensions[(blob.type || "").toLowerCase()] || "bin";
+            filename = "vesper-media." + extension;
+        }
+
+        return filename.replace(/[^a-z0-9._-]/gi, "_").slice(0, 120) || "vesper-media.bin";
+    }
+
+    async function sendAsFreshAttachment(channelId, entry) {
+        try {
+            let blob = await readCachedBlob(entry.mediaSrc);
+            if (!blob && isDiscordAttachmentUrl(entry.shareSrc)) {
+                await cacheMedia(entry);
+                blob = await readCachedBlob(entry.mediaSrc);
+            }
+            if (!blob || !blob.size || blob.size > MAX_CACHE_BYTES) return false;
+
+            const filename = uploadFilename(entry, blob);
+            const payload = {
+                content: "",
+                attachments: [{ id: "0", filename }]
+            };
+            const formData = new FormData();
+            formData.append("payload_json", JSON.stringify(payload));
+            formData.append("files[0]", blob, filename);
+
+            await Kittycord.Webpack.Common.RestAPI.post({
+                url: "/channels/" + channelId + "/messages",
+                body: formData
+            });
+            return true;
+        } catch (error) {
+            console.warn("[Vesper GIF Folders] Couldn't upload cached media; falling back to its link:", error);
+            return false;
+        }
+    }
+
+    async function sendEntry(entry) {
+        const channel = Util.getCurrentChannel();
+        if (!channel || !channel.id) {
+            toast("Couldn't find the current channel.", "critical");
+            return;
+        }
+
+        try {
+            const uploaded = await sendAsFreshAttachment(channel.id, entry);
+            if (!uploaded) {
+                await Util.sendMessage(channel.id, { content: entry.shareSrc });
+            }
+            modalProps.onClose();
+            toast("Media sent to chat.", "success");
+        } catch (error) {
+            console.error("[Vesper GIF Folders] Couldn't send media:", error);
+            toast("Couldn't send media to chat. Check the Kittycord console for details.", "critical");
+        }
     }
 
     function renameEntry(entry) {
@@ -546,7 +624,7 @@ function ManagerModal({ modalProps }) {
     }
 
     return h(Util.ModalRoot, Object.assign({}, modalProps, { size: "large" }),
-        h(Util.ModalHeader, null,
+        h(Util.ModalHeader, { style: { color: TEXT_COLOR } },
             h("div", { style: { display: "flex", alignItems: "center", gap: 12, width: "100%" } },
                 h("div", { style: { flex: 1, minWidth: 0 } },
                     h("div", { style: { fontSize: 18, fontWeight: 700 } }, "Vesper's GIF Folders"),
@@ -555,7 +633,7 @@ function ManagerModal({ modalProps }) {
                 h(Util.ModalCloseButton, { onClick: modalProps.onClose })
             )
         ),
-        h(Util.ModalContent, null,
+        h(Util.ModalContent, { style: { color: TEXT_COLOR } },
             h("div", { style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", paddingBottom: 12 } },
                 h("input", { type: "text", value: query, placeholder: "Search saved media…", onChange: event => setQuery(event.target.value), style: inputStyle({ flex: "1 1 180px" }) }),
                 h("button", { style: buttonStyle(), disabled: busy, onClick: backup }, busy ? "Creating backup…" : "Backup JSON"),

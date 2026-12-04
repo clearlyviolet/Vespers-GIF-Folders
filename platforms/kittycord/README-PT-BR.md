@@ -19,7 +19,7 @@ O plugin usa o carregador oficial de plugins personalizados do Kittycord. Ele n�
 - Clique com o botão direito em um GIF, imagem ou vídeo compatível de uma mensagem e escolha **Save to Vesper's GIF Folders**.
 - Use o botão **GIF** na barra de mensagem ou a ação **Open Vesper's GIF Folders** na área de ferramentas para abrir o gerenciador.
 - Use **Alt+G** para abrir ou fechar o gerenciador.
-- Crie, renomeie e exclua pastas; pesquise mídias salvas; insira o link original no chat; renomeie ou remova itens.
+- Crie, renomeie e exclua pastas; pesquise mídias salvas; envie mídias ao chat ativo; renomeie ou remova itens.
 - Use **Backup JSON** e **Import JSON** para transportar sua biblioteca entre as versões compatíveis da Vesper.
 
 ## Compatibilidade de backups
@@ -34,12 +34,12 @@ O limite de importação é 200 MB. Mídias incorporadas são restauradas apenas
 
 - Kittycord Desktop com **Custom Plugins** ativado.
 - O cache local é de melhor esforço e depende de a URL de mídia poder ser acessada pelo ambiente do Kittycord.
-- O plugin insere no chat o link original da mídia. Ele não envia arquivos locais nem contorna permissões do Discord.
+- A ação **Send** usa a API de mensagens do Kittycord. Anexos do Discord com bytes em cache podem ser reenviados como arquivos; outras mídias são enviadas pelo link original quando os bytes não estão disponíveis. Os limites de upload e as permissões do canal continuam valendo.
 - Este é um plugin personalizado `.plugin.js`, não uma versão independente do Kittycord, extensão de navegador ou instalador do Discord.
 
 ## Estado da validação
 
-A compilação local de QA do Kittycord encontrou e carregou este `.plugin.js`, executou seu ciclo `start()` no estágio Init e registrou os patches de menu de contexto. Os testes de ciclo de vida também cobrem a inicialização antes de React estar disponível, a renderização do gerenciador depois que React fica pronto, a persistência das pastas e o salvamento de um anexo pelo menu de contexto. Ainda falta uma validação de ponta a ponta em um chat autenticado.
+A compilação local de QA do Kittycord encontrou e carregou este `.plugin.js`, executou seu ciclo `start()` no estágio Init e registrou os patches de menu de contexto. Os testes automatizados cobrem a inicialização antes de React estar disponível, a renderização do gerenciador, a persistência das pastas, o salvamento de anexos, o envio de links pela API de mensagens do Kittycord e o reenvio de anexos do Discord com cache. Ainda falta testar um envio real em um chat autenticado.
 
 ## Código-fonte e licença
 
