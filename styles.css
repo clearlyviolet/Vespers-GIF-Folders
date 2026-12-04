@@ -1,0 +1,966 @@
+/* Width itself is set directly in JS (ManagerModal's layout effects, via
+ * findModalDialogElement() - see index.tsx and INVESTIGATION.md Part 6),
+ * targeting the dialog box by ARIA role rather than depending on this
+ * className being forwarded by <Modal>. These bounds are a secondary safety
+ * net in case that JS ever runs against an element found only through the
+ * className fallback. */
+.vc-gif-folders-modal-root {
+    /* Mirrors minWidthForColumns(1) in index.tsx (TILE_MIN_PX + padding +
+     * CHROME_OVERHEAD_PX) - keep these in sync if TILE_MIN_PX changes. */
+    min-width: 462px;
+    max-width: 96vw;
+    min-height: 300px;
+    max-height: 92vh;
+}
+
+/* Real left/right drag handles, injected as direct children of the dialog box
+ * by ManagerModal's resize-handles effect (not part of this plugin's normal
+ * JSX tree, since the dialog box itself lives outside what this plugin
+ * renders as Modal's children). CSS's native `resize` property only offers a
+ * single browser-drawn grab point in the bottom-right corner - these give an
+ * actual grabbable strip on either side instead, matching what "drag the
+ * window's sides" usually means. Sit flush inside the box's own edge (not
+ * offset outside it) in case the dialog itself clips overflow, which would
+ * otherwise hide a protruding handle's grabbable area. Transparent until
+ * hovered/dragged, so they don't add visual clutter the rest of the time. */
+.vc-gif-folders-resize-handle {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 10px;
+    cursor: ew-resize;
+    z-index: 50;
+    background: transparent;
+    touch-action: none;
+}
+
+.vc-gif-folders-resize-handle:hover,
+.vc-gif-folders-resize-handle:active {
+    background: var(--brand-500);
+    opacity: 0.5;
+}
+
+.vc-gif-folders-resize-handle-left {
+    left: 0;
+}
+
+.vc-gif-folders-resize-handle-right {
+    right: 0;
+}
+
+/* Top/bottom height handles - same idea as the left/right width handles
+ * above, rotated 90 degrees (a horizontal strip spanning the box's width,
+ * instead of a vertical strip spanning its height). Kept as a separate base
+ * class rather than reusing .vc-gif-folders-resize-handle since the two
+ * orientations need opposite fixed/auto sizing (height:10px + left/right:0
+ * here, vs width:10px + top/bottom:0 there). */
+.vc-gif-folders-resize-handle-horizontal {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 10px;
+    cursor: ns-resize;
+    z-index: 50;
+    background: transparent;
+    touch-action: none;
+}
+
+.vc-gif-folders-resize-handle-horizontal:hover,
+.vc-gif-folders-resize-handle-horizontal:active {
+    background: var(--brand-500);
+    opacity: 0.5;
+}
+
+.vc-gif-folders-resize-handle-top {
+    top: 0;
+}
+
+.vc-gif-folders-resize-handle-bottom {
+    bottom: 0;
+}
+
+/* Chat-bar button icon swap (see GifFoldersIcon / GifFoldersBananaIcon /
+ * GifFoldersChatBarIcon in index.tsx). Both icons are always mounted, stacked
+ * exactly on top of each other via this positioning context, gorilla visible
+ * by default. "vc-chatbar-button" is Vencord's own marker class on every
+ * chat-bar button's outer wrapper (see ChatBarButton in @api/ChatButtons) -
+ * hovering anywhere within our button (icon, surrounding padding, etc.) sets
+ * :hover on that ancestor, which is what actually drives the cross-fade. */
+.vc-gif-folders-chatbar-icon-swap {
+    position: relative;
+    width: 24px;
+    height: 24px;
+}
+
+.vc-gif-folders-icon-gorilla,
+.vc-gif-folders-icon-banana {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transition: opacity 0.1s ease;
+}
+
+.vc-gif-folders-icon-banana {
+    opacity: 0;
+}
+
+.vc-chatbar-button:hover .vc-gif-folders-icon-gorilla {
+    opacity: 0;
+}
+
+.vc-chatbar-button:hover .vc-gif-folders-icon-banana {
+    opacity: 1;
+}
+
+.vc-gif-folders-icon-text {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: -0.5px;
+    line-height: 1;
+}
+
+.vc-gif-folders-search-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 2px 16px 0;
+    position: relative;
+}
+
+.vc-gif-folders-search-row > div:first-child {
+    flex-grow: 1;
+}
+
+.vc-gif-folders-search-clear {
+    position: absolute;
+    right: 24px;
+    top: 50%;
+    /* Offset = paddingTop / 2, so this stays centered on the input rather
+     * than the row - matches .vc-gif-folders-search-row's own 2px top
+     * padding above. If that padding ever changes again, this needs to
+     * become (that new value) / 2 to stay aligned. */
+    transform: translateY(calc(-50% + 1px));
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 4px;
+    line-height: 1;
+    user-select: none;
+}
+
+.vc-gif-folders-search-clear:hover {
+    color: var(--text-default);
+}
+
+.vc-gif-folders-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 16px 16px 0;
+}
+
+.vc-gif-folders-tab {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border-radius: 8px;
+    background: var(--background-secondary);
+    color: var(--text-default);
+    cursor: pointer;
+    font-size: 14px;
+    user-select: none;
+    /* Same reasoning as .vc-gif-folders-tile below - competes with the
+       drag-to-reorder pointer tracking otherwise. */
+    -webkit-user-select: none;
+    -webkit-user-drag: none;
+}
+
+.vc-gif-folders-tab:hover {
+    background: var(--background-modifier-hover, var(--background-secondary));
+    color: var(--interactive-hover);
+}
+
+.vc-gif-folders-tab-active {
+    background: color-mix(in srgb, var(--brand-500) 14%, var(--background-secondary));
+    border-color: color-mix(in srgb, var(--brand-500) 28%, transparent);
+    color: var(--header-primary, var(--text-default));
+}
+
+.vc-gif-folders-tab-active:hover {
+    background: color-mix(in srgb, var(--brand-500) 20%, var(--background-secondary));
+    color: var(--header-primary, var(--text-default));
+}
+
+.vc-gif-folders-tab-dragging {
+    outline: 3px dashed orange;
+    outline-offset: -3px;
+    transform: scale(0.96);
+    transition: transform 0.1s ease;
+}
+
+.vc-gif-folders-tab-drop-target {
+    outline: 3px solid var(--brand-500);
+    outline-offset: -3px;
+}
+
+.vc-gif-folders-tab-count {
+    opacity: 0.7;
+    font-size: 12px;
+}
+
+.vc-gif-folders-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 16px 10px;
+    margin: 10px 16px 0;
+    flex-wrap: wrap;
+    border-top: 1px solid var(--background-modifier-accent, var(--background-secondary));
+    border-bottom: 1px solid var(--background-modifier-accent, var(--background-secondary));
+}
+
+.vc-gif-folders-toolbar > p {
+    color: var(--text-muted);
+    font-size: 12px;
+}
+
+.vc-gif-folders-toolbar select {
+    min-height: 30px;
+    padding: 0 28px 0 10px;
+    border: 1px solid var(--background-modifier-accent, var(--background-secondary));
+    border-radius: 4px;
+    background: var(--background-secondary);
+    color: var(--text-default);
+    font: inherit;
+    font-size: 12px;
+    outline: none;
+}
+
+.vc-gif-folders-toolbar select:focus {
+    border-color: var(--brand-500);
+}
+
+.vc-gif-folders-grid {
+    display: grid;
+    grid-template-columns: repeat(var(--vc-gif-folders-cols, 3), minmax(80px, 1fr));
+    gap: 10px;
+    /* Right padding is wider than the other three sides on purpose - this
+     * grid's own vertical scrollbar (overflow-y: auto below) draws inside
+     * this padding, and needs enough of it to clear the 10px-wide right-edge
+     * resize handle (see the drag handles effect in ManagerModal) sitting at
+     * the dialog's actual right edge, or the two visually overlap. */
+    padding: 12px 24px 16px 16px;
+    max-height: 420px;
+    min-height: 170px;
+    overflow-y: auto;
+    /* Now the only scrollbar left in the modal (tightenModalChrome in
+     * index.tsx disables the redundant one Discord's own content wrapper
+     * otherwise grows alongside this) - styled to match Discord's own native
+     * thin scrollbar rather than the browser default, using Discord's own
+     * theme variables so it tracks light/dark mode and any custom theme
+     * automatically instead of a hardcoded color. scrollbar-color/-width
+     * cover Firefox; ::-webkit-scrollbar covers Chromium, which is what
+     * Discord's desktop app actually renders with. */
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thin-thumb) var(--scrollbar-thin-track);
+}
+
+.vc-gif-folders-grid::-webkit-scrollbar {
+    width: 8px;
+}
+
+.vc-gif-folders-grid::-webkit-scrollbar-track {
+    background: var(--scrollbar-thin-track);
+}
+
+.vc-gif-folders-grid::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thin-thumb);
+    border-radius: 4px;
+}
+
+/* Free Resize mode (see the "Window Width" settings group): the column count
+ * is no longer fixed by a setting - it's however many minmax(<floor>, 1fr)
+ * tiles fit in whatever width the window has been manually dragged to. The
+ * floor itself is also configurable now (the "Minimum GIF Size" slider next
+ * to Free Resize) - --vc-gif-folders-tile-min is set inline by index.tsx's
+ * ManagerModal on the grid element itself, so this rule just reads it, with
+ * 80px as a fallback for the (normally unreachable) case where that inline
+ * style is somehow missing. Same specificity as the base rule above (one
+ * class each), so source order alone makes this win when both classes are
+ * present on the same element. */
+.vc-gif-folders-grid-free-resize {
+    grid-template-columns: repeat(auto-fill, minmax(var(--vc-gif-folders-tile-min, 80px), 1fr));
+}
+
+.vc-gif-folders-tile {
+    position: relative;
+    border: 1px solid var(--background-modifier-accent, transparent);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--background-secondary);
+    aspect-ratio: 1 / 1;
+    transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+    /* Without this, a click-and-drag gesture competes with the browser's own
+       native text/content selection - which shows its own gray selection
+       highlight overlay and can delay or interfere with the drag-to-reorder
+       pointer events below from registering promptly. */
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-user-drag: none;
+}
+
+.vc-gif-folders-tile-dragging {
+    outline: 3px dashed orange;
+    outline-offset: -3px;
+    transform: scale(0.96);
+    transition: transform 0.1s ease;
+}
+
+.vc-gif-folders-tile-drop-target {
+    outline: 3px solid var(--brand-500);
+    outline-offset: -3px;
+}
+
+.vc-gif-folders-tile-img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    cursor: pointer;
+    display: block;
+    opacity: 0;
+    background: linear-gradient(
+        100deg,
+        var(--background-secondary) 30%,
+        var(--background-secondary-alt) 50%,
+        var(--background-secondary) 70%
+    );
+    background-size: 200% 100%;
+    animation: vc-gif-folders-shimmer 1.4s ease-in-out infinite;
+    transition: opacity 0.15s ease;
+}
+
+.vc-gif-folders-tile-loaded {
+    opacity: 1;
+    animation: none;
+    background: none;
+}
+
+@keyframes vc-gif-folders-shimmer {
+    0% { background-position: 200% 0; }
+    100% { background-position: -200% 0; }
+}
+
+.vc-gif-folders-tile-broken {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    color: var(--text-muted);
+    text-align: center;
+    font-size: 11px;
+    padding: 8px;
+    cursor: pointer;
+    background: var(--background-secondary);
+}
+
+.vc-gif-folders-tile-broken:hover {
+    color: var(--text-default);
+}
+
+.vc-gif-folders-tile-name {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    padding: 18px 8px 7px;
+    font-size: 11px;
+    font-weight: 500;
+    color: #fff;
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.78), rgba(0, 0, 0, 0));
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    opacity: 0.82;
+    transition: opacity 0.15s ease;
+    pointer-events: none;
+}
+
+.vc-gif-folders-tile:hover .vc-gif-folders-tile-name {
+    opacity: 1;
+}
+
+.vc-gif-folders-tile:hover {
+    border-color: color-mix(in srgb, var(--brand-500) 55%, transparent);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+}
+
+.vc-gif-folders-tile-badge {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    z-index: 1;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 600;
+    color: #fff;
+    background: rgba(0, 0, 0, 0.65);
+    pointer-events: none;
+    max-width: calc(100% - 36px);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.vc-gif-folders-tile-delete {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.65);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.1s ease;
+}
+
+.vc-gif-folders-tile:hover .vc-gif-folders-tile-delete {
+    opacity: 1;
+}
+
+.vc-gif-folders-tile-delete:hover {
+    background: var(--button-danger-background);
+}
+
+/* The Settings button, relocated next to Discord's own close ("X") button via
+ * a portal - see the settingsPortalTarget effect in ManagerModal and
+ * INVESTIGATION.md Part 8. wrapper is just a plain positioning slot inserted
+ * into Discord's own header; button is a real <button>, reset to a plain icon
+ * button and styled with Discord's standard interactive-element variables so
+ * it reads as roughly native next to the close button rather than looking
+ * like a foreign element bolted on. */
+.vc-gif-folders-header-settings-wrapper {
+    display: inline-flex;
+    align-items: center;
+    /* Without a height to center within, this wrapper is only ever as tall as
+     * its own 34px button - if the row it's inserted into (alongside the
+     * close button) is taller than that, it ends up sitting higher than its
+     * siblings instead of level with them. align-self/height cover a flex
+     * parent; vertical-align covers a plain inline-flow parent - covering
+     * both since which one actually applies here isn't confirmed. */
+    align-self: stretch;
+    height: 100%;
+    vertical-align: middle;
+}
+
+.vc-gif-folders-header-settings-button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    /* Nudges this down to sit flush with Discord's own Close ("X") button
+     * beside it - both are nominally center-aligned in the same row, but
+     * ended up slightly offset in practice once both were enlarged (see
+     * tightenModalChrome's own comment on the X button). Empirical, from
+     * direct visual feedback rather than a measured cause - upped from an
+     * initial 5px to 10px after the first pass wasn't enough. */
+    margin-top: 10px;
+    margin-right: 8px;
+    padding: 0;
+    border: none;
+    /* Was 4px (a subtle rounded-square hover) - Discord's own icon buttons,
+     * including the "X" right next to this one, use a fully circular hover
+     * shape, which reads as a much more noticeable "light up" than a barely-
+     * rounded square at the same background color does. The hover rule below
+     * was already present and technically working before this - this is
+     * about making it visible enough to actually notice, not about it being
+     * broken. */
+    border-radius: 50%;
+    background: none;
+    color: var(--interactive-normal);
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.vc-gif-folders-header-settings-button:hover {
+    /* Not var(--background-modifier-hover)/var(--interactive-hover) - both
+     * confirmed live, via getComputedStyle, to resolve to an empty string
+     * for *both* this button and Discord's own working "X" button next to
+     * it. Those classic Discord theming variables simply don't exist in
+     * whatever this build's current design system is (the "Mana" system -
+     * see the button_a22cb0/md_a22cb0-style hashed classes noted elsewhere
+     * in this file). !important alone didn't help, because the problem was
+     * never a losing specificity fight - it was an unresolved variable, and
+     * no priority can make an invalid value valid.
+     *
+     * The X button's own hover effect was then hunted for directly:
+     * exhaustively diffed every descendant, every ::before/::after
+     * pseudo-element, and four levels of ancestors, across background,
+     * background-image, box-shadow, filter, opacity, outline, border, fill,
+     * and transform, before and after a real hover - confirmed live, nothing
+     * anywhere changed. Whatever Discord's own mechanism actually is, it
+     * isn't visible through computed-style diffing at all (possibly a
+     * canvas-rendered effect, or something timing-based our snapshot missed
+     * mid-frame) - not worth chasing further. This is a plain, hardcoded,
+     * theme-agnostic hover instead: good enough to be clearly visible,
+     * without depending on reverse-engineering an unusually well-hidden
+     * mechanism, or on a CSS variable that isn't even there. Only the
+     * background is hardcoded, not color - a white icon-on-white-background
+     * risk in a light theme isn't worth taking just to also tint the icon,
+     * when the background alone already gives clear visible feedback. */
+    background: rgba(255, 255, 255, 0.1) !important;
+}
+
+.vc-gif-folders-header-settings-button:active {
+    background: rgba(255, 255, 255, 0.15) !important;
+}
+
+/* Discord's own modal chrome (header/footer padding, footer button height)
+ * is handled directly in index.tsx via tightenModalChrome instead of a CSS
+ * rule here - see that function's own comment for why: the
+ * .vc-gif-folders-modal-root class this plugin passes to Modal never
+ * actually lands on anything in the live DOM, confirmed live, so nothing
+ * scoped under it here could ever have matched. */
+
+/* Multi-select mode for moving several saved GIFs at once. */
+.vc-gif-folders-tile {
+    position: relative;
+}
+
+.vc-gif-folders-tile-selected {
+    outline: 3px solid var(--brand-500);
+    outline-offset: -3px;
+}
+
+.vc-gif-folders-selection-mark {
+    position: absolute;
+    top: 7px;
+    right: 7px;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 25px;
+    height: 25px;
+    border-radius: 50%;
+    color: white;
+    background: var(--brand-500);
+    border: 2px solid white;
+    font-size: 15px;
+    font-weight: 700;
+    pointer-events: none;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+
+.vc-gif-folders-selection-mark { pointer-events: auto; cursor: pointer; }
+
+/* Discord-native visual refinement. Keep the plugin's existing layout and
+ * behavior, but bring its navigation, toolbar and gallery closer to Discord's
+ * current component language and theme tokens. */
+.vc-gif-folders-tabs {
+    gap: 4px;
+    padding: 14px 16px 0;
+}
+
+.vc-gif-folders-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 12px;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--interactive-normal);
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.vc-gif-folders-tab:hover {
+    background: var(--background-modifier-hover, var(--background-secondary));
+    color: var(--interactive-hover);
+}
+
+.vc-gif-folders-tab-active {
+    background: color-mix(in srgb, var(--brand-500) 14%, var(--background-secondary));
+    border-color: color-mix(in srgb, var(--brand-500) 28%, transparent);
+    color: var(--header-primary, var(--text-default));
+}
+
+.vc-gif-folders-tab-active:hover {
+    background: color-mix(in srgb, var(--brand-500) 20%, var(--background-secondary));
+    color: var(--header-primary, var(--text-default));
+}
+
+.vc-gif-folders-tab-count {
+    min-width: 17px;
+    padding: 2px 5px;
+    border-radius: 10px;
+    background: var(--background-secondary-alt);
+    color: var(--text-muted);
+    font-size: 10px;
+    line-height: 1.2;
+    text-align: center;
+}
+
+.vc-gif-folders-tab-active .vc-gif-folders-tab-count {
+    background: color-mix(in srgb, var(--brand-500) 22%, var(--background-secondary));
+    color: var(--header-primary, var(--text-default));
+}
+
+.vc-gif-folders-toolbar {
+    gap: 8px;
+    padding: 12px 16px 10px;
+    margin: 10px 16px 0;
+    border-top: 1px solid var(--background-modifier-accent, var(--background-secondary));
+    border-bottom: 1px solid var(--background-modifier-accent, var(--background-secondary));
+}
+
+.vc-gif-folders-toolbar > p {
+    color: var(--text-muted);
+    font-size: 12px;
+}
+
+.vc-gif-folders-toolbar select {
+    min-height: 30px;
+    padding: 0 28px 0 10px;
+    border: 1px solid var(--background-modifier-accent, var(--background-secondary));
+    border-radius: 4px;
+    background: var(--background-secondary);
+    color: var(--text-default);
+    font: inherit;
+    font-size: 12px;
+    outline: none;
+}
+
+.vc-gif-folders-toolbar select:focus {
+    border-color: var(--brand-500);
+}
+
+.vc-gif-folders-grid {
+    gap: 9px;
+    padding-top: 14px;
+}
+
+.vc-gif-folders-tile {
+    border: 1px solid var(--background-modifier-accent, transparent);
+    border-radius: 8px;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.vc-gif-folders-tile:hover {
+    border-color: color-mix(in srgb, var(--brand-500) 55%, transparent);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+}
+
+.vc-gif-folders-tile-name {
+    padding: 18px 8px 7px;
+    font-size: 11px;
+    font-weight: 500;
+    opacity: 0.82;
+    transition: opacity 0.15s ease;
+}
+
+.vc-gif-folders-tile:hover .vc-gif-folders-tile-name {
+    opacity: 1;
+}
+
+.vc-gif-folders-tile-selected {
+    outline: 2px solid var(--brand-500);
+    outline-offset: -2px;
+}
+
+.vc-gif-folders-selection-mark {
+    width: 23px;
+    height: 23px;
+    border: 2px solid var(--background-primary);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+}
+
+/* Collection dashboard layout: a clearer hierarchy instead of one long button strip. */
+.vc-gif-folders-search-row {
+    padding: 12px 18px 4px;
+    max-width: 100%;
+}
+
+.vc-gif-folders-tabs {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 6px;
+    padding: 10px 18px 12px;
+    overflow-x: auto;
+    border-bottom: 1px solid var(--background-modifier-accent);
+    scrollbar-width: none;
+}
+
+.vc-gif-folders-tabs::-webkit-scrollbar {
+    display: none;
+}
+
+.vc-gif-folders-tab {
+    flex: 0 0 auto;
+    padding: 8px 13px;
+    border-radius: 8px;
+    background: var(--background-secondary);
+    border: 1px solid transparent;
+    color: var(--text-muted);
+    font-size: 13px;
+}
+
+.vc-gif-folders-tab-active {
+    background: color-mix(in srgb, var(--brand-500) 18%, var(--background-secondary));
+    border-color: color-mix(in srgb, var(--brand-500) 42%, transparent);
+    color: var(--header-primary);
+    box-shadow: inset 0 -2px 0 var(--brand-500);
+}
+
+.vc-gif-folders-toolbar {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    margin: 0;
+    padding: 16px 18px 14px;
+    border: 0;
+    border-bottom: 1px solid var(--background-modifier-accent);
+    background: var(--background-secondary);
+}
+
+.vc-gif-folders-toolbar-primary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-width: 0;
+}
+
+.vc-gif-folders-toolbar-context {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+.vc-gif-folders-toolbar-eyebrow {
+    color: var(--text-muted);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1.1px;
+    line-height: 1.3;
+}
+
+.vc-gif-folders-toolbar-title {
+    overflow: hidden;
+    color: var(--header-primary);
+    font-size: 19px;
+    font-weight: 700;
+    line-height: 1.25;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.vc-gif-folders-toolbar-status {
+    color: var(--text-muted);
+    font-size: 12px;
+    line-height: 1.35;
+}
+
+.vc-gif-folders-toolbar-primary-actions {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 8px;
+}
+
+.vc-gif-folders-selection-toolbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid color-mix(in srgb, var(--brand-500) 35%, transparent);
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--brand-500) 10%, var(--background-primary));
+}
+
+.vc-gif-folders-selection-count {
+    margin-right: auto;
+    color: var(--header-primary);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.vc-gif-folders-selection-toolbar select {
+    min-height: 32px;
+    padding: 0 28px 0 10px;
+    border: 1px solid var(--background-modifier-accent);
+    border-radius: 6px;
+    background: var(--background-secondary);
+    color: var(--text-normal);
+    font: inherit;
+    font-size: 12px;
+}
+
+.vc-gif-folders-toolbar-secondary {
+    display: flex;
+    align-items: stretch;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding-top: 10px;
+    border-top: 1px solid var(--background-modifier-accent);
+}
+
+.vc-gif-folders-toolbar-group {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 7px 9px;
+    border: 1px solid var(--background-modifier-accent);
+    border-radius: 7px;
+    background: var(--background-primary);
+}
+
+.vc-gif-folders-toolbar-group-label {
+    padding: 0 4px 0 2px;
+    color: var(--text-muted);
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: .8px;
+}
+
+.vc-gif-folders-grid {
+    gap: 12px;
+    padding: 16px 24px 20px 18px;
+}
+
+.vc-gif-folders-tile {
+    border-radius: 9px;
+}
+
+@media (max-width: 560px) {
+    .vc-gif-folders-toolbar-primary {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+
+    .vc-gif-folders-toolbar-primary-actions {
+        width: 100%;
+        flex-wrap: wrap;
+    }
+
+    .vc-gif-folders-toolbar-group {
+        flex: 1 1 auto;
+    }
+}
+
+/* Optional motion layer. All effects are short and transform/opacity-only. */
+@keyframes vc-gif-folders-soft-enter {
+    from { opacity: 0; transform: translateY(5px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+.vc-gif-folders-motion-enabled .vc-gif-folders-interface .vc-gif-folders-toolbar-primary,
+.vc-gif-folders-motion-enabled .vc-gif-folders-interface .vc-gif-folders-toolbar-secondary,
+.vc-gif-folders-motion-enabled .vc-gif-folders-interface .vc-gif-folders-selection-toolbar,
+.vc-gif-folders-motion-enabled .vc-gif-folders-interface .vc-gif-folders-grid {
+    animation: vc-gif-folders-soft-enter 180ms ease-out both;
+}
+
+.vc-gif-folders-motion-enabled .vc-gif-folders-interface .vc-gif-folders-tab,
+.vc-gif-folders-motion-enabled .vc-gif-folders-interface .vc-gif-folders-toolbar-group,
+.vc-gif-folders-motion-enabled .vc-gif-folders-interface .vc-gif-folders-tile,
+.vc-gif-folders-motion-enabled .vc-gif-folders-interface button,
+.vc-gif-folders-motion-enabled .vc-gif-folders-interface select {
+    transition:
+        background-color 160ms ease,
+        border-color 160ms ease,
+        color 160ms ease,
+        opacity 160ms ease,
+        transform 160ms ease,
+        box-shadow 160ms ease;
+}
+
+.vc-gif-folders-motion-enabled [aria-label="GIF Folders Settings"] {
+    animation: vc-gif-folders-soft-enter 140ms ease-out both;
+}
+
+.vc-gif-folders-no-animations *,
+.vc-gif-folders-no-animations *::before,
+.vc-gif-folders-no-animations *::after,
+html:not(.vc-gif-folders-motion-enabled) [aria-label="GIF Folders Settings"] {
+    animation: none !important;
+    transition: none !important;
+}
+
+.vc-gif-folders-preview-paused {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    color: var(--text-muted);
+    background: var(--background-secondary);
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.vc-gif-folders-preview-paused-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 30px;
+    height: 30px;
+    border: 1px solid var(--background-modifier-accent);
+    border-radius: 50%;
+    color: var(--header-primary);
+    font-size: 15px;
+    font-weight: 700;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .vc-gif-folders-interface *,
+    .vc-gif-folders-interface *::before,
+    .vc-gif-folders-interface *::after,
+    [aria-label="GIF Folders Settings"] {
+        animation: none !important;
+        transition: none !important;
+    }
+}
+
+
+/* Folder tabs are draggable to reorder the saved collection list. */
+.vc-gif-folders-tab {
+    cursor: grab;
+    touch-action: pan-y;
+    user-select: none;
+}
+
+.vc-gif-folders-tab:active {
+    cursor: grabbing;
+}
+
+.vc-gif-folders-tab-dragging {
+    opacity: .45;
+    cursor: grabbing;
+}
+
+.vc-gif-folders-tab-drop-target {
+    border-color: var(--brand-500);
+    box-shadow: 0 0 0 1px var(--brand-500);
+}
