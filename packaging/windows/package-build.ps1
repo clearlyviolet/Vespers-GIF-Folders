@@ -18,6 +18,10 @@ foreach ($name in $requiredBuildFiles) {
         throw "Required Equicord build file is missing: dist/desktop/$name"
     }
 }
+$rendererText = Get-Content -LiteralPath (Join-Path $desktopSource "renderer.js") -Raw
+if (-not $rendererText.Contains("GifFolders_data_v3")) {
+    throw "The compiled renderer does not contain the Vesper GIF Folders plugin marker."
+}
 
 $equicordPackage = Get-Content -LiteralPath (Join-Path $EquicordRoot "package.json") -Raw | ConvertFrom-Json
 $equicordCommit = (& git -C $EquicordRoot rev-parse HEAD).Trim()
