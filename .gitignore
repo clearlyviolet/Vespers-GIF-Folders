@@ -1,3 +1,5 @@
 *.before-*
 *.tmp
 *.log
+output/
+artifacts/
