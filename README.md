@@ -2,17 +2,34 @@
 
 [English](#english) · [Português (Brasil)](#português-brasil)
 
+A Discord media-folder plugin and the source repository for **Vesper Edition**, a prebuilt Equicord package for Windows x64.
+
 ---
 
 ## English
 
-A custom Discord plugin that turns the built-in GIF collection into an organized personal library.
+### Download Vesper Edition
 
-Save GIFs, images, and videos into named folders, search and rename entries, rearrange your collection, cache media locally, and export backups.
+**Windows x64 package:** [Open GitHub Releases](https://github.com/Kazielc/Vespers-GIF-Folders/releases)
 
-> **Status:** Community user plugin. Not an official Equicord or Vencord plugin. Use at your own discretion and review the source before installing.
+The release ZIP contains:
+- The Equicord desktop patch payload, compiled with Vesper's GIF Folders included.
+- The official Equilotl command-line installer from the Equicord project.
+- Install and uninstall scripts.
+- Build information, third-party notices, licenses, and SHA-256 checksums.
 
-## Features
+**This is not a standalone Discord installer.** It patches an existing Discord Desktop installation using Equilotl. The package does not include Discord itself and does not create an installer executable of its own.
+
+Quick installation:
+1. Download the latest Windows x64 ZIP from Releases.
+2. Extract it to any temporary folder.
+3. Run `Install-VesperEdition.bat` and select the Discord installation in Equilotl.
+4. The package is copied to `%LOCALAPPDATA%\VesperEdition` before patching. Keep that folder in place: the injected loader references the build files there.
+5. To remove the modification, run `Uninstall-VesperEdition.bat` from the installed package folder.
+
+See [the full Windows installation guide](docs/INSTALL-EN.md).
+
+### Plugin features
 
 - Create multiple folders for saved media.
 - Save GIFs, images, and supported video files from Discord context menus.
@@ -25,87 +42,68 @@ Save GIFs, images, and videos into named folders, search and rename entries, rea
 - Adjustable grid layout, preview behavior, and interface options.
 - Find duplicate entries using URL, exact-file, and visual-frame comparisons where the runtime supports image decoding.
 
-## Compatibility
+### Compatibility
 
-| Client | Status |
+| Target | Status |
 | --- | --- |
-| Equicord Desktop | Developed and tested here |
-| Vencord Desktop | Uses Vencord-style plugin APIs and includes a `native.ts` helper, but a clean Vencord build has not yet been independently validated |
-| Web/browser clients | Not supported for native file operations; some browser-only behavior may work with reduced functionality |
+| Equicord Desktop, Windows x64 | Vesper Edition build target |
+| Equicord development build | Plugin source has been built and tested locally |
+| Vencord Desktop | Not independently validated against a clean Vencord checkout |
+| Discord Web / browser | Not supported for native file operations |
 
-The plugin uses the shared Vencord-style plugin structure (`index.tsx`, `styles.css`, and `native.ts`). Compatibility can still vary with client versions and API changes.
+The plugin lives in `src/userplugins/gifFolders` when building Equicord from source. The custom plugin build process is documented in [Equicord's official guide](https://docs.equicord.org/installing/custom-plugin/).
 
-## Installation: Equicord
+### Source build and releases
 
-### Easiest option: UserPluginInstaller
+The Windows package is built by [GitHub Actions](.github/workflows/build-vesper-edition.yml) on a Windows x64 runner. It checks out Equicord, copies this plugin into `src/userplugins/gifFolders`, runs the Equicord build, and packages the resulting desktop payload with the official Equilotl CLI.
 
-1. Use an Equicord development build with `UserPluginInstaller` enabled.
-2. Open the repository page or share its GitHub repository link in a Discord message.
-3. Click **Install Plugin** when the installer offers it.
-4. Review the plugin metadata and warnings, then confirm.
-5. Restart or refresh Discord if prompted.
+- Push a tag named `edition-vX.Y.Z` to build and publish a GitHub Release.
+- Run the workflow manually to create a downloadable Actions artifact for testing.
+- The build records the exact Equicord and plugin source commits in `BUILD-INFO.txt`.
 
-The Equicord UserPluginInstaller is only available in development builds and requires a supported desktop environment (Discord Desktop or Vesktop).
+See [the Portuguese installation guide](docs/INSTALL-PT-BR.md) or [the English guide](docs/INSTALL-EN.md).
 
-### Manual installation
+### Privacy and trust
 
-1. Build Equicord from source by following the [Equicord custom plugin guide](https://docs.equicord.org/installing/custom-plugin/).
-2. Clone this repository into `src/userplugins/gifFolders` inside your Equicord source directory.
-3. Build Equicord:
-   ```sh
-   pnpm build
-   ```
-4. Restart Discord.
+The plugin stores its folder metadata and media cache locally through the client storage facilities. It does not provide a hosted account or cloud-sync service. See [PRIVACY.md](docs/PRIVACY.md).
 
-For development-only plugins and the UserPluginInstaller, use the build mode documented by Equicord:
-```sh
-pnpm build --dev
-```
+The ZIP includes the official Equilotl CLI. Its source and license are identified in the package's third-party notices. Review the scripts and checksums before running anything. The Equicord project does not provide support for user plugins or custom development builds.
 
-## Installation: Vencord
-
-Vencord custom plugins require a Vencord build from source. Follow the [official custom plugin instructions](https://docs.vencord.dev/installing/custom-plugins/), then place this repository in `src/userplugins/gifFolders` and rebuild.
-
-**Important:** Vencord compatibility has not yet been verified against a clean, current Vencord checkout. Some features rely on native plugin helpers and may need adaptation if Vencord's IPC/plugin APIs differ from the Equicord version used during development.
-
-## Updating
-
-For a manual installation, pull the latest repository changes into the plugin folder and rebuild the client. The Equicord UserPluginInstaller may also offer an update flow depending on the installed build.
-
-## Data and privacy
-
-Saved folder metadata and cache data are stored locally through the client’s DataStore/native storage facilities. Media downloads are requested from the URLs associated with saved entries when caching or exporting. The plugin does not provide a hosted account or cloud synchronization service.
-
-Back up your folders before changing client installations or removing the plugin.
-
-## Troubleshooting
-
-- Make sure the folder is named `gifFolders` and the entry file is `index.tsx`.
-- Make sure the plugin is inside `src/userplugins/`, not the official plugin directory.
-- Rebuild the client after adding or updating the plugin.
-- If a media link has expired, try re-saving the media from Discord.
-- If a feature fails after a client update, check the client console for plugin errors.
-
-## Credits and license
+### Credits and license
 
 This project is derived from the Vencord-style GIF Folders work originally published by **Thunde**. Existing copyright and license notices in the source files are retained. Changes and additional maintenance should be credited separately from the original work.
 
-Licensed under **GNU GPL version 3 or later**. See [LICENSE](LICENSE) for the full license text.
+The plugin is licensed under **GNU GPL version 3 or later**. See [LICENSE](LICENSE).
 
 ---
 
 ## Português (Brasil)
 
-Um plugin personalizado para Discord que transforma a coleção integrada de GIFs em uma biblioteca pessoal e organizada.
+### Baixar a Vesper Edition
 
-Salve GIFs, imagens e vídeos em pastas nomeadas, pesquise e renomeie itens, reorganize sua coleção, armazene mídias em cache local e exporte cópias de segurança.
+**Pacote para Windows x64:** [Abrir a página de Releases](https://github.com/Kazielc/Vespers-GIF-Folders/releases)
 
-> **Status:** Plugin comunitário. Não é um plugin oficial do Equicord nem do Vencord. Use por sua conta e risco e confira o código-fonte antes de instalar.
+O ZIP de lançamento contém:
+- Os arquivos compilados do Equicord Desktop, com o Vesper's GIF Folders integrado.
+- O instalador oficial de linha de comando Equilotl, do projeto Equicord.
+- Scripts para instalar e desinstalar.
+- Informações da compilação, avisos de terceiros, licenças e hashes SHA-256.
 
-## Funcionalidades
+**Este pacote não é um instalador independente do Discord.** Ele aplica a modificação a uma instalação existente do Discord Desktop usando o Equilotl. O pacote não inclui o próprio Discord e não cria um executável instalador próprio.
+
+Instalação rápida:
+1. Baixe o ZIP mais recente para Windows x64 na página de Releases.
+2. Extraia o conteúdo em uma pasta temporária.
+3. Execute `Install-VesperEdition.bat` e escolha a instalação do Discord no Equilotl.
+4. Antes da aplicação, o pacote será copiado para `%LOCALAPPDATA%\VesperEdition`. Mantenha essa pasta no computador: o carregador injetado referencia os arquivos da compilação nesse local.
+5. Para remover a modificação, execute `Uninstall-VesperEdition.bat` a partir da pasta instalada.
+
+Consulte o [guia completo de instalação em português](docs/INSTALL-PT-BR.md).
+
+### Funcionalidades do plugin
 
 - Crie várias pastas para organizar suas mídias salvas.
-- Salve GIFs, imagens e formatos de vídeo compatíveis pelo menu de contexto do Discord.
+- Salve GIFs, imagens e vídeos compatíveis pelo menu de contexto do Discord.
 - Importe os GIFs favoritos nativos do Discord.
 - Renomeie, pesquise, reordene, mova e selecione vários itens de uma só vez.
 - Armazene mídias em cache local para que os itens salvos continuem funcionando mesmo quando os links originais expirarem ou ficarem indisponíveis.
@@ -115,69 +113,35 @@ Salve GIFs, imagens e vídeos em pastas nomeadas, pesquise e renomeie itens, reo
 - Ajuste a grade, o comportamento das prévias e outras opções da interface.
 - Encontre itens duplicados por URL, comparação exata de arquivos e comparação visual de quadros, quando o ambiente oferecer suporte à decodificação de imagens.
 
-## Compatibilidade
+### Compatibilidade
 
-| Cliente | Status |
+| Alvo | Status |
 | --- | --- |
-| Equicord Desktop | Desenvolvido e testado neste ambiente |
-| Vencord Desktop | Usa APIs de plugin no estilo Vencord e inclui o auxiliar `native.ts`, mas ainda não foi validado de forma independente em uma compilação limpa do Vencord |
-| Clientes Web/navegador | Não há suporte para operações nativas de arquivos; alguns recursos limitados do navegador podem funcionar |
+| Equicord Desktop, Windows x64 | Plataforma-alvo da Vesper Edition |
+| Equicord em compilação de desenvolvimento | Código do plugin compilado e testado localmente |
+| Vencord Desktop | Ainda não validado independentemente em uma cópia limpa do Vencord |
+| Discord Web / navegador | Sem suporte para operações nativas de arquivos |
 
-O plugin utiliza a estrutura compartilhada de plugins no estilo Vencord (`index.tsx`, `styles.css` e `native.ts`). A compatibilidade ainda pode variar conforme as versões dos clientes e mudanças nas APIs.
+Ao compilar o Equicord a partir do código-fonte, o plugin fica em `src/userplugins/gifFolders`. O processo de plugins personalizados está descrito no [guia oficial do Equicord](https://docs.equicord.org/installing/custom-plugin/).
 
-## Instalação: Equicord
+### Código-fonte e lançamentos
 
-### Opção mais simples: UserPluginInstaller
+O pacote para Windows é compilado pelo [GitHub Actions](.github/workflows/build-vesper-edition.yml) em um executor Windows x64. O fluxo baixa o Equicord, copia este plugin para `src/userplugins/gifFolders`, compila o projeto e empacota os arquivos de desktop resultantes junto com o Equilotl oficial.
 
-1. Utilize uma compilação de desenvolvimento do Equicord com o `UserPluginInstaller` habilitado.
-2. Abra a página do repositório ou envie o link do repositório no GitHub em uma mensagem do Discord.
-3. Clique em **Install Plugin** quando o instalador apresentar essa opção.
-4. Confira os metadados e os avisos do plugin e confirme a instalação.
-5. Reinicie ou atualize o Discord caso seja solicitado.
+- Envie uma tag com o nome `edition-vX.Y.Z` para compilar e publicar um GitHub Release.
+- Execute o workflow manualmente para gerar um artefato de teste na página Actions.
+- A compilação registra os commits exatos do código-fonte do Equicord e do plugin em `BUILD-INFO.txt`.
 
-O UserPluginInstaller do Equicord está disponível apenas em compilações de desenvolvimento e requer um ambiente desktop compatível (Discord Desktop ou Vesktop).
+Consulte o [guia de instalação em português](docs/INSTALL-PT-BR.md) ou o [guia em inglês](docs/INSTALL-EN.md).
 
-### Instalação manual
+### Privacidade e confiança
 
-1. Compile o Equicord a partir do código-fonte seguindo o [guia oficial de plugins personalizados do Equicord](https://docs.equicord.org/installing/custom-plugin/).
-2. Clone este repositório na pasta `src/userplugins/gifFolders`, dentro do diretório do código-fonte do Equicord.
-3. Compile o Equicord:
-   ```sh
-   pnpm build
-   ```
-4. Reinicie o Discord.
+O plugin armazena os metadados das pastas e o cache de mídia localmente, usando os recursos de armazenamento do cliente. Não existe conta hospedada nem serviço de sincronização em nuvem. Consulte [PRIVACY.md](docs/PRIVACY.md).
 
-Para plugins exclusivos de desenvolvimento e para usar o UserPluginInstaller, utilize o modo de compilação documentado pelo Equicord:
-```sh
-pnpm build --dev
-```
+O ZIP inclui o Equilotl oficial. O código-fonte e a licença dele são identificados nos avisos de terceiros do pacote. Confira os scripts e os hashes antes de executar qualquer componente. O projeto Equicord não oferece suporte a plugins de usuário nem a compilações personalizadas de desenvolvimento.
 
-## Instalação: Vencord
-
-Plugins personalizados do Vencord exigem uma compilação do Vencord a partir do código-fonte. Siga as [instruções oficiais para instalar plugins personalizados](https://docs.vencord.dev/installing/custom-plugins/), coloque este repositório em `src/userplugins/gifFolders` e compile novamente.
-
-**Importante:** a compatibilidade com o Vencord ainda não foi verificada em uma cópia limpa e atual do projeto. Alguns recursos dependem de auxiliares nativos do plugin e podem precisar de adaptações caso as APIs de IPC ou de plugins do Vencord sejam diferentes das utilizadas na versão do Equicord durante o desenvolvimento.
-
-## Atualização
-
-Em uma instalação manual, obtenha as alterações mais recentes deste repositório na pasta do plugin e compile o cliente novamente. Dependendo da versão instalada, o UserPluginInstaller do Equicord também poderá oferecer uma opção de atualização.
-
-## Dados e privacidade
-
-Os metadados das pastas salvas e os dados do cache são armazenados localmente por meio dos recursos DataStore/armazenamento nativo do cliente. Ao armazenar em cache ou exportar mídias, o plugin faz solicitações aos endereços associados aos itens salvos. O plugin não oferece conta hospedada nem serviço de sincronização em nuvem.
-
-Faça backup das suas pastas antes de trocar a instalação do cliente ou remover o plugin.
-
-## Solução de problemas
-
-- Confira se a pasta se chama `gifFolders` e se o arquivo de entrada é `index.tsx`.
-- Verifique se o plugin está dentro de `src/userplugins/`, e não no diretório de plugins oficiais.
-- Compile o cliente novamente depois de adicionar ou atualizar o plugin.
-- Se um link de mídia tiver expirado, tente salvar a mídia novamente pelo Discord.
-- Se algum recurso parar de funcionar após uma atualização do cliente, confira os erros do plugin no console do cliente.
-
-## Créditos e licença
+### Créditos e licença
 
 Este projeto é derivado do trabalho de GIF Folders no estilo Vencord originalmente publicado por **Thunde**. Os avisos de direitos autorais e as notificações de licença existentes nos arquivos-fonte foram mantidos. Alterações e manutenção adicional devem receber créditos próprios, separados dos créditos do trabalho original.
 
-Licenciado sob a **GNU GPL versão 3 ou posterior**. Consulte o arquivo [LICENSE](LICENSE) para ler o texto completo da licença.
+O plugin é licenciado sob a **GNU GPL versão 3 ou posterior**. Consulte [LICENSE](LICENSE).
