@@ -76,7 +76,7 @@ Invoke-WebRequest -UseBasicParsing -Uri "https://raw.githubusercontent.com/Equic
 foreach ($batchName in @("Install-VesperEdition.bat", "Uninstall-VesperEdition.bat")) {
     $batchPath = Join-Path $packageRoot $batchName
     $batchContent = [System.IO.File]::ReadAllText($batchPath)
-    $batchContent = [System.Text.RegularExpressions.Regex]::Replace($batchContent, "\\r?\\n", "`r`n")
+    $batchContent = [System.Text.RegularExpressions.Regex]::Replace($batchContent, "\r?\n", "`r`n")
     [System.IO.File]::WriteAllText($batchPath, $batchContent, [System.Text.Encoding]::ASCII)
 }
 
