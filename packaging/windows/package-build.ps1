@@ -69,6 +69,27 @@ Copy-Item -LiteralPath (Join-Path $PluginRoot "LICENSE") -Destination (Join-Path
 Copy-Item -LiteralPath (Join-Path $EquicordRoot "LICENSE") -Destination (Join-Path $licensesTarget "Equicord-LICENSE.txt")
 Invoke-WebRequest -Uri "https://raw.githubusercontent.com/Equicord/Equilotl/$($equilotlRelease.tag_name)/LICENSE" -OutFile (Join-Path $licensesTarget "Equilotl-LICENSE.txt")
 
+$quickStart = @"
+VESPER EDITION - WINDOWS x64
+
+1. Extraia o ZIP.
+2. Execute Install-VesperEdition.bat.
+3. No Equilotl, selecione a instalacao do Discord que deseja modificar.
+4. Para remover a modificacao, execute Uninstall-VesperEdition.bat.
+
+O pacote e copiado para %LOCALAPPDATA%\VesperEdition.
+NAO mova nem apague essa pasta enquanto o Equicord estiver instalado.
+O carregador do Discord referencia os arquivos compilados nesse local.
+
+Este pacote nao inclui o Discord. Ele contem o build personalizado do Equicord
+e o instalador oficial Equilotl para aplicar a modificacao a uma instalacao existente.
+
+Consulte docs\INSTALL-PT-BR.md para o guia completo em portugues.
+Consulte docs\INSTALL-EN.md para o guia em ingles.
+Consulte BUILD-INFO.txt e SOURCE-CODE.txt para identificar as fontes desta compilacao.
+"@
+[System.IO.File]::WriteAllText((Join-Path $packageRoot "INICIO-AQUI.txt"), $quickStart, [System.Text.UTF8Encoding]::new($false))
+
 $thirdParty = @"
 THIRD-PARTY NOTICES
 
