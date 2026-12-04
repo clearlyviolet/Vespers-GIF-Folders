@@ -3,7 +3,7 @@ setlocal EnableExtensions
 
 title Vesper Edition - Install
 
-for %%I in ("%~dp0..\..") do set "SOURCE_ROOT=%%~fI"
+for %%I in ("%~dp0.") do set "SOURCE_ROOT=%%~fI"
 for %%I in ("%LOCALAPPDATA%\VesperEdition") do set "INSTALL_ROOT=%%~fI"
 
 if not exist "%SOURCE_ROOT%\dist\desktop\package.json" (
