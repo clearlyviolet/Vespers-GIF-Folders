@@ -54,7 +54,7 @@ if (-not $equilotlAsset) {
 $installerFolder = Join-Path $packageRoot "installer"
 New-Item -ItemType Directory -Path $installerFolder -Force | Out-Null
 $equilotlPath = Join-Path $installerFolder "EquilotlCli.exe"
-Invoke-WebRequest -Uri $equilotlAsset.browser_download_url -OutFile $equilotlPath
+Invoke-WebRequest -UseBasicParsing -Uri $equilotlAsset.browser_download_url -OutFile $equilotlPath
 if ((Get-Item -LiteralPath $equilotlPath).Length -lt 100KB) {
     throw "The downloaded Equilotl CLI is unexpectedly small."
 }
@@ -71,7 +71,7 @@ Copy-Item -LiteralPath (Join-Path $PluginRoot "docs\INSTALL-PT-BR.md") -Destinat
 Copy-Item -LiteralPath (Join-Path $PluginRoot "docs\INSTALL-EN.md") -Destination (Join-Path $docsTarget "INSTALL-EN.md")
 Copy-Item -LiteralPath (Join-Path $PluginRoot "LICENSE") -Destination (Join-Path $packageRoot "LICENSE")
 Copy-Item -LiteralPath (Join-Path $EquicordRoot "LICENSE") -Destination (Join-Path $licensesTarget "Equicord-LICENSE.txt")
-Invoke-WebRequest -Uri "https://raw.githubusercontent.com/Equicord/Equilotl/$($equilotlRelease.tag_name)/LICENSE" -OutFile (Join-Path $licensesTarget "Equilotl-LICENSE.txt")
+Invoke-WebRequest -UseBasicParsing -Uri "https://raw.githubusercontent.com/Equicord/Equilotl/$($equilotlRelease.tag_name)/LICENSE" -OutFile (Join-Path $licensesTarget "Equilotl-LICENSE.txt")
 
 foreach ($batchName in @("Install-VesperEdition.bat", "Uninstall-VesperEdition.bat")) {
     $batchPath = Join-Path $packageRoot $batchName
