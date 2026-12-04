@@ -4,12 +4,14 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+import { randomUUID } from "crypto";
 import { BrowserWindow, dialog } from "electron";
+import { once } from "events";
+import { createWriteStream, type WriteStream } from "fs";
 import fs from "fs/promises";
-import path from "path";
-
 import http from "http";
 import https from "https";
+import path from "path";
 
 const MAX_BYTES = 20 * 1024 * 1024; // matches the sanity guard in index.tsx
 // Bigger files can be downloaded just to make a smaller copy of them (never cached)
@@ -270,4 +272,64 @@ function sanitizeName(name: string): string {
     if (!cleaned || /^\.+$/.test(cleaned)) return "unnamed";
     if (/^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i.test(cleaned)) cleaned = "_" + cleaned;
     return cleaned;
+}
+
+interface JsonBackupWriter {
+    path: string;
+    tempPath: string;
+    stream: WriteStream;
+    bytesWritten: number;
+    error?: Error;
+}
+
+const jsonBackupWriters = new Map<string, JsonBackupWriter>();
+
+export async function beginJsonBackup(_event: unknown, filename: string): Promise<{ id: string; path: string; } | null> {
+    const win = BrowserWindow.getFocusedWindow() ?? undefined;
+    const result = await dialog.showSaveDialog(win as any, {
+        title: "Save GIF Folders backup",
+        defaultPath: sanitizeName(filename),
+        buttonLabel: "Save backup",
+        filters: [{ name: "GIF Folders JSON backup", extensions: ["json"] }]
+    });
+    if (result.canceled || !result.filePath) return null;
+
+    const id = randomUUID();
+    const tempPath = result.filePath + "." + id + ".partial";
+    const stream = createWriteStream(tempPath, { flags: "wx" });
+    const writer: JsonBackupWriter = { path: result.filePath, tempPath, stream, bytesWritten: 0 };
+    stream.on("error", error => { writer.error = error; });
+    jsonBackupWriters.set(id, writer);
+    return { id, path: result.filePath };
+}
+
+export async function writeJsonBackupChunk(_event: unknown, id: string, bytes: Uint8Array): Promise<void> {
+    const writer = jsonBackupWriters.get(id);
+    if (!writer) throw new Error("JSON backup session was not found");
+    if (writer.error) throw writer.error;
+    const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    if (!writer.stream.write(buffer)) await once(writer.stream, "drain");
+    if (writer.error) throw writer.error;
+    writer.bytesWritten += buffer.length;
+}
+
+export async function finishJsonBackup(_event: unknown, id: string): Promise<{ path: string; bytesWritten: number; }> {
+    const writer = jsonBackupWriters.get(id);
+    if (!writer) throw new Error("JSON backup session was not found");
+    if (writer.error) throw writer.error;
+    writer.stream.end();
+    await once(writer.stream, "finish");
+    if (writer.error) throw writer.error;
+    await fs.rename(writer.tempPath, writer.path);
+    jsonBackupWriters.delete(id);
+    return { path: writer.path, bytesWritten: writer.bytesWritten };
+}
+
+export async function cancelJsonBackup(_event: unknown, id: string): Promise<void> {
+    const writer = jsonBackupWriters.get(id);
+    if (!writer) return;
+    jsonBackupWriters.delete(id);
+    writer.stream.destroy();
+    if (!writer.stream.closed) await new Promise<void>(resolve => writer.stream.once("close", () => resolve()));
+    await fs.rm(writer.tempPath, { force: true });
 }

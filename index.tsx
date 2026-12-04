@@ -148,9 +148,7 @@ const settings = definePluginSettings({
 
 // ---------- Localization ----------
 
-type GifFoldersLanguage = "en" | "pt";
-
-function tr(language: GifFoldersLanguage, english: string, portuguese: string): string {
+function tr(language: string, english: string, portuguese: string): string {
     return language === "pt" ? portuguese : english;
 }
 
@@ -1646,7 +1644,7 @@ async function convertLegacyEntry(key: string): Promise<void> {
         return;
     }
 
-    let loopsForever = old.loopsForever;
+    let { loopsForever } = old;
     if (loopsForever === undefined && (old.mimeType === "image/gif" || old.mimeType === "image/webp")) {
         loopsForever = detectLoopsForever(old.bytes ?? new Uint8Array(await old.blob.arrayBuffer()), old.mimeType);
     }
@@ -1972,6 +1970,10 @@ interface NativeApi {
     downloadMedia(url: string, maxBytes?: number): Promise<{ bytes?: Uint8Array; base64?: string; mimeType: string; } | null>;
     pickExportFolder(): Promise<string | null>;
     exportGifFileBatch(basePath: string, items: Array<{ dirName: string; filename: string; bytes: Uint8Array; }>): Promise<{ written: number; skipped: number; }>;
+    beginJsonBackup(filename: string): Promise<{ id: string; path: string; } | null>;
+    writeJsonBackupChunk(id: string, bytes: Uint8Array): Promise<void>;
+    finishJsonBackup(id: string): Promise<{ path: string; bytesWritten: number; }>;
+    cancelJsonBackup(id: string): Promise<void>;
 }
 
 /** Typed once, here, instead of an untyped cast at each call site. */
@@ -2176,7 +2178,7 @@ async function getBackupMedia(entry: GifEntry): Promise<{ blob: Blob; mimeType: 
 }
 
 async function serializeFolder(name: string, includeCache = true): Promise<Blob> {
-    let out = new Blob(['{"type":"GifFoldersExport","version":2,"exportedAt":' + Date.now() + ',"folders":{' + JSON.stringify(name) + ':[' ]);
+    let out = new Blob(['{"type":"GifFoldersExport","version":2,"exportedAt":' + Date.now() + ',"folders":{' + JSON.stringify(name) + ":[" ]);
     let first = true;
     for (const e of cache[name] ?? []) {
         const item: Record<string, unknown> = { name: e.name, shareSrc: e.shareSrc, mediaSrc: e.mediaSrc, addedAt: e.addedAt };
@@ -2224,21 +2226,67 @@ async function serializeLibrary(onProgress?: (done: number, total: number) => vo
     };
 }
 
+const activeDownloadUrls = new Set<string>();
+let downloadCleanupRegistered = false;
+
 function downloadBlob(filename: string, blob: Blob) {
     const url = URL.createObjectURL(blob);
+    activeDownloadUrls.add(url);
+    // Keep Blob URLs alive for the whole download. A fixed one-second timeout
+    // truncates large exports and leaves Chromium's temporary .tmp file behind.
+    if (!downloadCleanupRegistered) {
+        window.addEventListener("pagehide", () => {
+            for (const activeUrl of activeDownloadUrls) URL.revokeObjectURL(activeUrl);
+            activeDownloadUrls.clear();
+            downloadCleanupRegistered = false;
+        }, { once: true });
+        downloadCleanupRegistered = true;
+    }
     const a = document.createElement("a");
     a.href = url;
     a.download = filename;
+    a.style.display = "none";
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+type JsonSaveResult = { path: string; bytesWritten: number; } | { browser: true; };
+
+async function saveJsonBlob(filename: string, blob: Blob): Promise<JsonSaveResult | null> {
+    const { beginJsonBackup, writeJsonBackupChunk, finishJsonBackup, cancelJsonBackup } = getNativeApi() ?? {};
+    if (!beginJsonBackup || !writeJsonBackupChunk || !finishJsonBackup || !cancelJsonBackup) {
+        downloadBlob(filename, blob);
+        return { browser: true };
+    }
+    const target = await beginJsonBackup(filename);
+    if (!target) return null;
+    try {
+        const chunkSize = 4 * 1024 * 1024;
+        for (let offset = 0; offset < blob.size; offset += chunkSize) {
+            const chunk = new Uint8Array(await blob.slice(offset, offset + chunkSize).arrayBuffer());
+            await writeJsonBackupChunk(target.id, chunk);
+        }
+        return await finishJsonBackup(target.id);
+    } catch (error) {
+        try {
+            await cancelJsonBackup(target.id);
+        } catch (cleanupError) {
+            logger.warn("Couldn't clean up a failed JSON backup", cleanupError);
+        }
+        throw error;
+    }
 }
 
 async function exportFolderToJson(name: string) {
     try {
         if ((cache[name]?.length ?? 0) > 20) showToast({ text: `Preparing "${name}" for export\u2026`, variant: "default" });
-        downloadBlob(`${name}.giffolders.json`, await serializeFolder(name));
+        const saved = await saveJsonBlob(name + ".giffolders.json", await serializeFolder(name));
+        if (!saved) return;
+        showToast({
+            text: "Folder export saved" + ("path" in saved ? " to " + saved.path : " to your browser downloads"),
+            variant: "success"
+        });
     } catch (e) {
         logger.error("Folder export failed", e);
         showToast({ text: "Couldn't export this folder - see console for details", variant: "critical" });
@@ -3629,7 +3677,6 @@ async function createSmallerFile(blob: Blob, mimeType: string, targetBytes: numb
     }
 }
 
-
 /**
  * Videos are re-encoded by playing them (silently) into a MediaRecorder at a bitrate
  * worked out from the target size - browsers can encode video, but only in real time,
@@ -3651,7 +3698,7 @@ async function createSmallerVideo(blob: Blob, targetBytes: number, onProgress?: 
             video.onloadedmetadata = () => resolve();
             video.onerror = () => reject(new Error("This video format can't be played here, so it can't be compressed"));
         });
-        const duration = video.duration;
+        const { duration } = video;
         if (!Number.isFinite(duration) || duration <= 0) throw new Error("Couldn't read this video's length");
         const srcW = video.videoWidth, srcH = video.videoHeight;
         if (!srcW || !srcH) throw new Error("Couldn't read this video's size");
@@ -4023,7 +4070,7 @@ async function videoBestAttempt(blob: Blob, targetBytes: number, onProgress?: (t
             video.onerror = () => reject(new Error("This video format can't be played here, so it can't be compressed"));
         });
         video.onerror = null;
-        const duration = video.duration;
+        const { duration } = video;
         if (!Number.isFinite(duration) || duration <= 0) throw new Error("Couldn't read this video's length");
         const srcW = video.videoWidth, srcH = video.videoHeight;
         if (!srcW || !srcH) throw new Error("Couldn't read this video's size");
@@ -4656,7 +4703,6 @@ const CHAT_BAR_ICON_LABELS: Record<ChatBarIconOption, string> = {
     gif: "\"GIF\" text"
 };
 
-
 /** Coerces the stored setting to a safe column count, defaulting to 3 for
  * anything unexpected (missing, corrupted, or pre-this-feature stored data). */
 function getGridColumns(raw: unknown): number {
@@ -5112,7 +5158,6 @@ function settleGridHeight(dialog: HTMLElement, targetDialogHeight: number): () =
     };
 }
 
-
 /**
  * Tightens Discord's own modal chrome around this plugin's content - the
  * header row (title + Discord's own Close "X" button, plus this plugin's own
@@ -5526,8 +5571,8 @@ function AnimatedCanvasImage({ label, blob, mimeType, className, onClick, onLoad
     React.useEffect(() => {
         if (!targetBox) return;
         let cancelled = false;
-        let frames: ImageBitmap[] = [];
-        let frameDurations: number[] = [];
+        const frames: ImageBitmap[] = [];
+        const frameDurations: number[] = [];
         let timeoutId: ReturnType<typeof setTimeout> | null = null;
         // Only kept referenced long enough to decode+convert every frame, then
         // closed immediately after - unlike the VideoFrames it produces (converted
@@ -6875,7 +6920,7 @@ function ManagerModal({ modalProps }: { modalProps: RenderModalProps; }) {
                 const urlDuplicate = identities.some(key => seenUrls.has(key));
                 identities.forEach(key => seenUrls.add(key));
 
-                let blob = await requestBlob(entry.mediaSrc);
+                const blob = await requestBlob(entry.mediaSrc);
                 let bytes: Uint8Array | null = null;
                 let mimeType = blob?.type || "";
 
@@ -6896,7 +6941,9 @@ function ManagerModal({ modalProps }: { modalProps: RenderModalProps; }) {
 
                 let contentDuplicate = false;
                 if (bytes?.length) {
-                    const digest = await crypto.subtle.digest("SHA-256", bytes);
+                    const digestInput = new Uint8Array(bytes.length);
+                    digestInput.set(bytes);
+                    const digest = await crypto.subtle.digest("SHA-256", digestInput.buffer);
                     const fingerprint = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
                     const previous = seenContent.get(fingerprint);
                     if (previous && previous.size === bytes.length) {
@@ -7159,6 +7206,7 @@ function ManagerModal({ modalProps }: { modalProps: RenderModalProps; }) {
             showToast({ text: "Couldn't find the current channel", variant: "critical" });
             return;
         }
+        const channelId = channel.id;
 
         // If the user clicked "Reply" on a message before opening GIF Folders, the
         // chat bar is showing "Replying to Username" - match what actually typing
@@ -7188,7 +7236,7 @@ function ManagerModal({ modalProps }: { modalProps: RenderModalProps; }) {
             // reply: clears the "Replying to Username" banner rather than leaving
             // it active for whatever gets sent next.
             try {
-                FluxDispatcher.dispatch({ type: "DELETE_PENDING_REPLY", channelId: channel.id });
+                FluxDispatcher.dispatch({ type: "DELETE_PENDING_REPLY", channelId });
             } catch (e) {
                 logger.warn("Couldn't clear pending reply state", e);
             }
@@ -7206,7 +7254,7 @@ function ManagerModal({ modalProps }: { modalProps: RenderModalProps; }) {
                 // needs that guarantee; the plain (non-reply) send below is
                 // untouched since it's worked reliably this whole time.
                 RestAPI.post({
-                    url: `/channels/${channel.id}/messages`,
+                    url: `/channels/${channelId}/messages`,
                     body: { content: entry.shareSrc, message_reference: replyReference, allowed_mentions: allowedMentions }
                 }).then(clearPendingReply).catch(e => {
                     logger.error("Couldn't send reply", e);
@@ -7216,7 +7264,7 @@ function ManagerModal({ modalProps }: { modalProps: RenderModalProps; }) {
                 // Always (re)send the original share link, never the internally-
                 // resolved preview media url - see the shareSrc/mediaSrc split on
                 // GifEntry for why.
-                sendMessage(channel.id, { content: entry.shareSrc });
+                sendMessage(channelId, { content: entry.shareSrc });
             }
         }
 
@@ -7308,11 +7356,13 @@ function ManagerModal({ modalProps }: { modalProps: RenderModalProps; }) {
         try {
             const result = await serializeLibrary((done, total) => setExportProgress({ done, total }));
             const date = new Date().toISOString().slice(0, 10);
-            downloadBlob("Vespers-GIF-Folders-Backup-" + date + ".giffolders.json", result.blob);
+            const saved = await saveJsonBlob("Vespers-GIF-Folders-Backup-" + date + ".giffolders.json", result.blob);
+            if (!saved) return;
+            const destination = "path" in saved ? saved.path : "your browser downloads";
             const warning = result.linkOnly > 0 ? " " + result.linkOnly + " item(s) could only be saved as links." : "";
             showToast({
-                text: "Library backup created: " + result.embedded + "/" + result.total + " media file(s) embedded." + warning,
-                variant: result.linkOnly > 0 ? "warning" : "success"
+                text: "Library backup saved to " + destination + ": " + result.embedded + "/" + result.total + " media file(s) embedded." + warning,
+                variant: result.linkOnly > 0 ? "default" : "success"
             });
         } catch (e) {
             logger.error("Library backup failed", e);
@@ -7370,7 +7420,6 @@ function ManagerModal({ modalProps }: { modalProps: RenderModalProps; }) {
             {...modalProps}
             title="Vesper's GIF Folders"
             size="lg"
-            className="vc-gif-folders-modal-root"
             actions={[]}
         >
             <div className={enableUiAnimations ? "vc-gif-folders-interface" : "vc-gif-folders-interface vc-gif-folders-no-animations"}>
@@ -7440,13 +7489,13 @@ function ManagerModal({ modalProps }: { modalProps: RenderModalProps; }) {
                         </span>
                     </div>
                     <div className="vc-gif-folders-toolbar-primary-actions">
-                        <Button variant={selectionMode ? "primary" : "secondary"} size="sm" disabled={!currentFolder || showingSearchView} onClick={() => { setSelectionMode(value => !value); setSelectedGifs(new Set()); }}>
+                        <Button variant={selectionMode ? "primary" : "secondary"} size="small" disabled={!currentFolder || showingSearchView} onClick={() => { setSelectionMode(value => !value); setSelectedGifs(new Set()); }}>
                             {selectionMode ? tr(language, "Cancel selection", "Cancelar seleção") : tr(language, "Select multiple", "Selecionar vários")}
                         </Button>
-                        <Button variant="secondary" size="sm" disabled={!currentFolder || showingSearchView || gifs.length < 2 || isFindingDuplicates} onClick={() => void findAndSelectDuplicates()}>
+                        <Button variant="secondary" size="small" disabled={!currentFolder || showingSearchView || gifs.length < 2 || isFindingDuplicates} onClick={() => void findAndSelectDuplicates()}>
                             {isFindingDuplicates ? tr(language, "Checking…", "Verificando…") : tr(language, "Find duplicates", "Encontrar duplicados")}
                         </Button>
-                        <Button variant="primary" size="sm" onClick={() => openNewFolderPrompt(name => setActive(name))}>
+                        <Button variant="primary" size="small" onClick={() => openNewFolderPrompt(name => setActive(name))}>
                             {tr(language, "+ New folder", "+ Nova pasta")}
                         </Button>
                         {!settingsPortalTarget && (
@@ -7463,8 +7512,8 @@ function ManagerModal({ modalProps }: { modalProps: RenderModalProps; }) {
                             <option value="">{tr(language, "Move to folder…", "Mover para pasta…")}</option>
                             {folderNames.filter(name => name !== currentFolder).map(name => <option key={name} value={name}>{name}</option>)}
                         </select>
-                        <Button variant="primary" size="sm" onClick={() => void moveSelectedGifs()} disabled={!selectedGifs.size || !moveDestination}>{tr(language, "Move selected", "Mover selecionados")}</Button>
-                        <Button variant="danger" size="sm" onClick={() => void deleteSelectedGifs()} disabled={!selectedGifs.size}>{tr(language, "Delete selected", "Excluir selecionados")}</Button>
+                        <Button variant="primary" size="small" onClick={() => void moveSelectedGifs()} disabled={!selectedGifs.size || !moveDestination}>{tr(language, "Move selected", "Mover selecionados")}</Button>
+                        <Button variant="dangerSecondary" size="small" onClick={() => void deleteSelectedGifs()} disabled={!selectedGifs.size}>{tr(language, "Delete selected", "Excluir selecionados")}</Button>
                     </div>
                 )}
                 <div className="vc-gif-folders-toolbar-secondary">
@@ -7609,7 +7658,7 @@ function toggleManagerModalShortcut(e: KeyboardEvent) {
 // "@components/Icons" above so it drops in wherever those are expected - both
 // as JSX here and as the bare component reference handed to addChatBarButton
 // below.
-function GifFoldersIcon({ width = 24, height = 24, className }: { width?: number; height?: number; className?: string; }) {
+function GifFoldersIcon({ width = 24, height = 24, className }: { width?: string | number; height?: string | number; className?: string; }) {
     return (
         <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -7641,7 +7690,7 @@ function GifFoldersIcon({ width = 24, height = 24, className }: { width?: number
 //
 // Source: assets/svg/1f34c.svg from jdecked/twemoji - see the source/license
 // note on GifFoldersIcon above, which applies here identically.
-function GifFoldersBananaIcon({ width = 24, height = 24, className }: { width?: number; height?: number; className?: string; }) {
+function GifFoldersBananaIcon({ width = 24, height = 24, className }: { width?: string | number; height?: string | number; className?: string; }) {
     return (
         <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -7671,7 +7720,7 @@ function GifFoldersBananaIcon({ width = 24, height = 24, className }: { width?: 
 // banana. Uses currentColor like FolderIcon (from "@components/Icons") does,
 // so unlike the two Twemoji options it responds to Discord's normal
 // icon-button hover/theme coloring instead of always looking the same.
-function GifFoldersTextIcon({ width = 24, height = 24, className }: { width?: number; height?: number; className?: string; }) {
+function GifFoldersTextIcon({ width = 24, height = 24, className }: { width?: string | number; height?: string | number; className?: string; }) {
     return (
         <span
             className={`vc-gif-folders-icon-text ${className ?? ""}`}

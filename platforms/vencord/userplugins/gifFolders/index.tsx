@@ -1972,6 +1972,10 @@ interface NativeApi {
     downloadMedia(url: string, maxBytes?: number): Promise<{ bytes?: Uint8Array; base64?: string; mimeType: string; } | null>;
     pickExportFolder(): Promise<string | null>;
     exportGifFileBatch(basePath: string, items: Array<{ dirName: string; filename: string; bytes: Uint8Array; }>): Promise<{ written: number; skipped: number; }>;
+    beginJsonBackup(filename: string): Promise<{ id: string; path: string; } | null>;
+    writeJsonBackupChunk(id: string, bytes: Uint8Array): Promise<void>;
+    finishJsonBackup(id: string): Promise<{ path: string; bytesWritten: number; }>;
+    cancelJsonBackup(id: string): Promise<void>;
 }
 
 /** Typed once, here, instead of an untyped cast at each call site. */
@@ -2224,21 +2228,67 @@ async function serializeLibrary(onProgress?: (done: number, total: number) => vo
     };
 }
 
+const activeDownloadUrls = new Set<string>();
+let downloadCleanupRegistered = false;
+
 function downloadBlob(filename: string, blob: Blob) {
     const url = URL.createObjectURL(blob);
+    activeDownloadUrls.add(url);
+    // Keep Blob URLs alive for the whole download. A fixed one-second timeout
+    // truncates large exports and leaves Chromium's temporary .tmp file behind.
+    if (!downloadCleanupRegistered) {
+        window.addEventListener("pagehide", () => {
+            for (const activeUrl of activeDownloadUrls) URL.revokeObjectURL(activeUrl);
+            activeDownloadUrls.clear();
+            downloadCleanupRegistered = false;
+        }, { once: true });
+        downloadCleanupRegistered = true;
+    }
     const a = document.createElement("a");
     a.href = url;
     a.download = filename;
+    a.style.display = "none";
     document.body.appendChild(a);
     a.click();
     a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+type JsonSaveResult = { path: string; bytesWritten: number; } | { browser: true; };
+
+async function saveJsonBlob(filename: string, blob: Blob): Promise<JsonSaveResult | null> {
+    const { beginJsonBackup, writeJsonBackupChunk, finishJsonBackup, cancelJsonBackup } = getNativeApi() ?? {};
+    if (!beginJsonBackup || !writeJsonBackupChunk || !finishJsonBackup || !cancelJsonBackup) {
+        downloadBlob(filename, blob);
+        return { browser: true };
+    }
+    const target = await beginJsonBackup(filename);
+    if (!target) return null;
+    try {
+        const chunkSize = 4 * 1024 * 1024;
+        for (let offset = 0; offset < blob.size; offset += chunkSize) {
+            const chunk = new Uint8Array(await blob.slice(offset, offset + chunkSize).arrayBuffer());
+            await writeJsonBackupChunk(target.id, chunk);
+        }
+        return await finishJsonBackup(target.id);
+    } catch (error) {
+        try {
+            await cancelJsonBackup(target.id);
+        } catch (cleanupError) {
+            logger.warn("Couldn't clean up a failed JSON backup", cleanupError);
+        }
+        throw error;
+    }
 }
 
 async function exportFolderToJson(name: string) {
     try {
         if ((cache[name]?.length ?? 0) > 20) showToast({ text: `Preparing "${name}" for export\u2026`, variant: "default" });
-        downloadBlob(`${name}.giffolders.json`, await serializeFolder(name));
+        const saved = await saveJsonBlob(name + ".giffolders.json", await serializeFolder(name));
+        if (!saved) return;
+        showToast({
+            text: "Folder export saved" + ("path" in saved ? " to " + saved.path : " to your browser downloads"),
+            variant: "success"
+        });
     } catch (e) {
         logger.error("Folder export failed", e);
         showToast({ text: "Couldn't export this folder - see console for details", variant: "critical" });
@@ -7311,10 +7361,12 @@ function ManagerModal({ modalProps }: { modalProps: RenderModalProps; }) {
         try {
             const result = await serializeLibrary((done, total) => setExportProgress({ done, total }));
             const date = new Date().toISOString().slice(0, 10);
-            downloadBlob("Vespers-GIF-Folders-Backup-" + date + ".giffolders.json", result.blob);
+            const saved = await saveJsonBlob("Vespers-GIF-Folders-Backup-" + date + ".giffolders.json", result.blob);
+            if (!saved) return;
+            const destination = "path" in saved ? saved.path : "your browser downloads";
             const warning = result.linkOnly > 0 ? " " + result.linkOnly + " item(s) could only be saved as links." : "";
             showToast({
-                text: "Library backup created: " + result.embedded + "/" + result.total + " media file(s) embedded." + warning,
+                text: "Library backup saved to " + destination + ": " + result.embedded + "/" + result.total + " media file(s) embedded." + warning,
                 variant: result.linkOnly > 0 ? "default" : "success"
             });
         } catch (e) {

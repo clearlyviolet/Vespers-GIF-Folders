@@ -49,7 +49,12 @@ echo.
 echo Nao mova nem apague %INSTALL_ROOT% depois da instalacao.
 echo.
 
-"%INSTALL_ROOT%\installer\EquilotlCli.exe" -install
+if defined VESPER_DISCORD_LOCATION (
+    echo Using explicit Discord location: %VESPER_DISCORD_LOCATION%
+    "%INSTALL_ROOT%\installer\EquilotlCli.exe" -install -location "%VESPER_DISCORD_LOCATION%"
+) else (
+    "%INSTALL_ROOT%\installer\EquilotlCli.exe" -install
+)
 if errorlevel 1 (
     echo.
     echo [ERRO] O Equilotl nao concluiu a instalacao.

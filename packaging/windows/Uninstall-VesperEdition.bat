@@ -21,7 +21,12 @@ echo.
 echo O Equilotl oficial sera aberto para restaurar a instalacao original do Discord.
 echo.
 
-"%INSTALL_ROOT%\installer\EquilotlCli.exe" -uninstall
+if defined VESPER_DISCORD_LOCATION (
+    echo Using explicit Discord location: %VESPER_DISCORD_LOCATION%
+    "%INSTALL_ROOT%\installer\EquilotlCli.exe" -uninstall -location "%VESPER_DISCORD_LOCATION%"
+) else (
+    "%INSTALL_ROOT%\installer\EquilotlCli.exe" -uninstall
+)
 if errorlevel 1 (
     echo.
     echo [ERRO] O Equilotl nao concluiu a desinstalacao.
