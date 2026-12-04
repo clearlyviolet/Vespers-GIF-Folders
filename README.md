@@ -29,6 +29,8 @@ Quick installation:
 
 See [the full Windows installation guide](docs/INSTALL-EN.md).
 
+For a Vencord source build, see the [Vencord port and installation guide](platforms/vencord/README.md).
+
 ### Plugin features
 
 - Create multiple folders for saved media.
@@ -51,7 +53,7 @@ See [the full Windows installation guide](docs/INSTALL-EN.md).
 | --- | --- |
 | Equicord Desktop, Windows x64 | Vesper Edition build target |
 | Equicord development build | Plugin source has been built and tested locally |
-| Vencord Desktop | Not independently validated against a clean Vencord checkout |
+| Vencord Desktop (development build on Discord PTB) | Adapted, compiled, and functionally tested; see the [Vencord guide](platforms/vencord/README.md) |
 | Discord Web / browser | Not supported for native file operations |
 
 The plugin lives in `src/userplugins/gifFolders` when building Equicord from source. The custom plugin build process is documented in [Equicord's official guide](https://docs.equicord.org/installing/custom-plugin/).
@@ -103,6 +105,8 @@ Instalação rápida:
 
 Consulte o [guia completo de instalação em português](docs/INSTALL-PT-BR.md).
 
+Para compilar o plugin no Vencord, consulte o [guia da versão para Vencord](platforms/vencord/README.md).
+
 ### Funcionalidades do plugin
 
 - Crie várias pastas para organizar suas mídias salvas.
@@ -125,7 +129,7 @@ Consulte o [guia completo de instalação em português](docs/INSTALL-PT-BR.md).
 | --- | --- |
 | Equicord Desktop, Windows x64 | Plataforma-alvo da Vesper Edition |
 | Equicord em compilação de desenvolvimento | Código do plugin compilado e testado localmente |
-| Vencord Desktop | Ainda não validado independentemente em uma cópia limpa do Vencord |
+| Vencord Desktop (compilação de desenvolvimento no Discord PTB) | Adaptado, compilado e testado funcionalmente; consulte o [guia do Vencord](platforms/vencord/README.md) |
 | Discord Web / navegador | Sem suporte para operações nativas de arquivos |
 
 Ao compilar o Equicord a partir do código-fonte, o plugin fica em `src/userplugins/gifFolders`. O processo de plugins personalizados está descrito no [guia oficial do Equicord](https://docs.equicord.org/installing/custom-plugin/).
