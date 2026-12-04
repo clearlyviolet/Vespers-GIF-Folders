@@ -2279,20 +2279,24 @@ function deriveExportFilename(entry: GifEntry, mimeType?: string | null): string
  * batch, so it can no longer safely be the one deduplicating. See
  * exportGifFileBatch's own comment in native.ts for why. */
 function sanitizeExportName(name: string): string {
-    const cleaned = name.replace(/[<>:"/\\|?*\x00-\x1F]/g, "_").trim();
-    return cleaned.length > 0 ? cleaned.slice(0, 200) : "unnamed";
+    let cleaned = name.replace(/[<>:"/\\|?*\x00-\x1F]/g, "_").trim()
+        .replace(/[. ]+$/, "")
+        .slice(0, 200);
+    if (!cleaned || /^\.+$/.test(cleaned)) return "unnamed";
+    if (/^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i.test(cleaned)) cleaned = "_" + cleaned;
+    return cleaned;
 }
 
 function dedupeExportName(name: string, used: Set<string>): string {
-    if (!used.has(name)) return name;
+    if (!used.has(name.toLowerCase())) return name;
     const dotIdx = name.lastIndexOf(".");
     const base = dotIdx > 0 ? name.slice(0, dotIdx) : name;
     const ext = dotIdx > 0 ? name.slice(dotIdx) : "";
     let i = 2;
-    let candidate = `${base} (${i})${ext}`;
-    while (used.has(candidate)) {
+    let candidate = base + " (" + i + ")" + ext;
+    while (used.has(candidate.toLowerCase())) {
         i++;
-        candidate = `${base} (${i})${ext}`;
+        candidate = base + " (" + i + ")" + ext;
     }
     return candidate;
 }
@@ -2335,7 +2339,7 @@ async function exportAllFoldersToDisk(
     const dirNameFor: Record<string, string> = {};
     for (const name of folderNames) {
         dirNameFor[name] = dedupeExportName(sanitizeExportName(name), usedFolderNames);
-        usedFolderNames.add(dirNameFor[name]);
+        usedFolderNames.add(dirNameFor[name].toLowerCase());
     }
     const usedFileNamesPerFolder: Record<string, Set<string>> = {};
     for (const name of folderNames) usedFileNamesPerFolder[name] = new Set();
@@ -2373,7 +2377,7 @@ async function exportAllFoldersToDisk(
         for (const g of gathered) {
             if (!g) { skipped++; continue; }
             const finalName = dedupeExportName(sanitizeExportName(g.filename), usedFileNamesPerFolder[g.folder]);
-            usedFileNamesPerFolder[g.folder].add(finalName);
+            usedFileNamesPerFolder[g.folder].add(finalName.toLowerCase());
             batch.push({ dirName: dirNameFor[g.folder], filename: finalName, bytes: g.bytes });
         }
         if (batch.length === 0) continue;

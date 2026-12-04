@@ -19,7 +19,7 @@ In-client checks confirmed:
 - Saved data persists after restarting PTB.
 - Full-library JSON backup creation works.
 
-Import/restore and every export variant should still be tested independently before treating the port as fully feature-validated.
+An isolated test harness also exercised JSON restore with chunked and truncated data plus a synthetic stream above 512 MiB, supported media signatures, exported-folder path mapping, native file writing (byte and Base64 payloads), reserved-name/path-traversal sanitization, and Discord-favorite import ordering/deduplication. These checks do not replace a manual PTB UI test of every import/export action; complete those before treating the port as fully feature-validated.
 
 ## Requirements
 
