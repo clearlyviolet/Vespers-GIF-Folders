@@ -2,7 +2,7 @@
 
 [English](#english) · [Português (Brasil)](#português-brasil)
 
-A Discord media-folder plugin and the source repository for **Vesper Edition**, a prebuilt Equicord package for Windows x64.
+A Discord media-folder plugin with two ready-to-install Windows x64 distributions: **Vesper Edition for Equicord** and **Vesper's GIF Folders for Vencord**.
 
 ---
 
@@ -29,7 +29,7 @@ Quick installation:
 
 See [the full Windows installation guide](docs/INSTALL-EN.md).
 
-For a Vencord source build, see the [Vencord port and installation guide](platforms/vencord/README.md).
+For a ready-to-install **Vencord Windows x64 package**, open the [Vencord releases](https://github.com/clearlyviolet/Vespers-GIF-Folders/releases). For source builds and other platforms, see the [Vencord port and installation guide](platforms/vencord/README.md).
 
 ### Plugin features
 
@@ -53,18 +53,19 @@ For a Vencord source build, see the [Vencord port and installation guide](platfo
 | --- | --- |
 | Equicord Desktop, Windows x64 | Vesper Edition build target |
 | Equicord development build | Plugin source has been built and tested locally |
-| Vencord Desktop (development build on Discord PTB) | Adapted, compiled, and functionally tested; see the [Vencord guide](platforms/vencord/README.md) |
+| Vencord Desktop, Windows x64 | Prebuilt Vesper Vencord package; source build also available |
 | Discord Web / browser | Not supported for native file operations |
 
 The plugin lives in `src/userplugins/gifFolders` when building Equicord from source. The custom plugin build process is documented in [Equicord's official guide](https://docs.equicord.org/installing/custom-plugin/).
 
 ### Source build and releases
 
-The Windows package is built by [GitHub Actions](.github/workflows/build-vesper-edition.yml) on a Windows x64 runner. It checks out Equicord, copies this plugin into `src/userplugins/gifFolders`, runs the Equicord build, and packages the resulting desktop payload with the official Equilotl CLI.
+The Equicord Windows package is built by [GitHub Actions](.github/workflows/build-vesper-edition.yml). A separate [Vencord workflow](.github/workflows/build-vencord.yml) builds the Vencord port and packages it with the official Vencord CLI for Windows x64.
 
 - Push a tag named `edition-vX.Y.Z` to build and publish a GitHub Release.
-- Run the workflow manually to create a downloadable Actions artifact for testing.
-- The build records the exact Equicord and plugin source commits in `BUILD-INFO.txt`.
+- Push a tag named `vencord-vX.Y.Z` to build and publish the Vencord Windows x64 package.
+- Run either workflow manually to create a downloadable Actions artifact for testing.
+- Each package records its exact client and plugin source commits in `BUILD-INFO.txt`.
 
 See [the Portuguese installation guide](docs/INSTALL-PT-BR.md) or [the English guide](docs/INSTALL-EN.md).
 
@@ -72,7 +73,7 @@ See [the Portuguese installation guide](docs/INSTALL-PT-BR.md) or [the English g
 
 The plugin stores its folder metadata and media cache locally through the client storage facilities. It does not provide a hosted account or cloud-sync service. See [PRIVACY.md](docs/PRIVACY.md).
 
-The ZIP includes the official Equilotl CLI. Its source and license are identified in the package's third-party notices. Review the scripts and checksums before running anything. The Equicord project does not provide support for user plugins or custom development builds.
+The Equicord ZIP includes the official Equilotl CLI; the Vencord ZIP includes the official Vencord Installer CLI. Each package identifies its source and license in the included third-party notices. Review the scripts and checksums before running anything. The Equicord project does not provide support for user plugins or custom development builds.
 
 ### Credits and license
 
@@ -105,7 +106,7 @@ Instalação rápida:
 
 Consulte o [guia completo de instalação em português](docs/INSTALL-PT-BR.md).
 
-Para compilar o plugin no Vencord, consulte o [guia da versão para Vencord](platforms/vencord/README.md).
+Para uma versão pronta para instalar do **Vencord para Windows x64**, acesse os [releases do Vencord](https://github.com/clearlyviolet/Vespers-GIF-Folders/releases). Para compilar o código-fonte ou usar outros sistemas, consulte o [guia do Vencord](platforms/vencord/README.md).
 
 ### Funcionalidades do plugin
 
@@ -129,18 +130,19 @@ Para compilar o plugin no Vencord, consulte o [guia da versão para Vencord](pla
 | --- | --- |
 | Equicord Desktop, Windows x64 | Plataforma-alvo da Vesper Edition |
 | Equicord em compilação de desenvolvimento | Código do plugin compilado e testado localmente |
-| Vencord Desktop (compilação de desenvolvimento no Discord PTB) | Adaptado, compilado e testado funcionalmente; consulte o [guia do Vencord](platforms/vencord/README.md) |
+| Vencord Desktop, Windows x64 | Pacote Vesper Vencord pronto para instalar; código-fonte também disponível |
 | Discord Web / navegador | Sem suporte para operações nativas de arquivos |
 
 Ao compilar o Equicord a partir do código-fonte, o plugin fica em `src/userplugins/gifFolders`. O processo de plugins personalizados está descrito no [guia oficial do Equicord](https://docs.equicord.org/installing/custom-plugin/).
 
 ### Código-fonte e lançamentos
 
-O pacote para Windows é compilado pelo [GitHub Actions](.github/workflows/build-vesper-edition.yml) em um executor Windows x64. O fluxo baixa o Equicord, copia este plugin para `src/userplugins/gifFolders`, compila o projeto e empacota os arquivos de desktop resultantes junto com o Equilotl oficial.
+O pacote Windows do Equicord é compilado pelo [GitHub Actions](.github/workflows/build-vesper-edition.yml). Um [workflow separado para Vencord](.github/workflows/build-vencord.yml) compila a versão Vencord e a empacota com o CLI oficial do Vencord para Windows x64.
 
 - Envie uma tag com o nome `edition-vX.Y.Z` para compilar e publicar um GitHub Release.
-- Execute o workflow manualmente para gerar um artefato de teste na página Actions.
-- A compilação registra os commits exatos do código-fonte do Equicord e do plugin em `BUILD-INFO.txt`.
+- Envie uma tag `vencord-vX.Y.Z` para compilar e publicar o pacote Vencord para Windows x64.
+- Execute qualquer um dos workflows manualmente para gerar um artefato de teste na página Actions.
+- Cada pacote registra os commits exatos do cliente e do plugin em `BUILD-INFO.txt`.
 
 Consulte o [guia de instalação em português](docs/INSTALL-PT-BR.md) ou o [guia em inglês](docs/INSTALL-EN.md).
 

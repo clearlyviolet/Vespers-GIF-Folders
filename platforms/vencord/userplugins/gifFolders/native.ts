@@ -7,13 +7,11 @@
 import { randomUUID } from "crypto";
 import { BrowserWindow, dialog } from "electron";
 import { once } from "events";
-import { createWriteStream } from "fs";
-import type { WriteStream } from "fs";
+import { createWriteStream, type WriteStream } from "fs";
 import fs from "fs/promises";
-import path from "path";
-
 import http from "http";
 import https from "https";
+import path from "path";
 
 const MAX_BYTES = 20 * 1024 * 1024; // matches the sanity guard in index.tsx
 // Bigger files can be downloaded just to make a smaller copy of them (never cached)

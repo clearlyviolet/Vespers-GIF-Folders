@@ -1,0 +1,116 @@
+name: Build Vesper Vencord
+
+on:
+  workflow_dispatch:
+    inputs:
+      vencord_ref:
+        description: Vencord branch, tag, or commit to build against
+        required: false
+        default: 4a96887e7ce14119a5f48b5cf13819fc1908ba3b
+        type: string
+  push:
+    tags:
+      - "vencord-v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows-x64:
+    name: Build Windows x64 Vencord package
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out Vesper plugin source
+        uses: actions/checkout@v6
+        with:
+          path: plugin-source
+
+      - name: Check out Vencord source
+        uses: actions/checkout@v6
+        with:
+          repository: Vendicated/Vencord
+          ref: ${{ github.event.inputs.vencord_ref || '4a96887e7ce14119a5f48b5cf13819fc1908ba3b' }}
+          path: vencord-source
+
+      - name: Set up Node.js and pnpm
+        uses: pnpm/setup@v1
+        with:
+          package-json-file: vencord-source/package.json
+          runtime: node@24
+          cache: true
+          cache-dependency-path: vencord-source/pnpm-lock.yaml
+          install: false
+
+      - name: Add Vesper's GIF Folders to Vencord
+        shell: pwsh
+        run: |
+          $pluginTarget = Join-Path $env:GITHUB_WORKSPACE "vencord-source/src/userplugins/gifFolders"
+          New-Item -ItemType Directory -Path $pluginTarget -Force | Out-Null
+          Copy-Item "$env:GITHUB_WORKSPACE/plugin-source/platforms/vencord/userplugins/gifFolders/index.tsx" $pluginTarget -Force
+          Copy-Item "$env:GITHUB_WORKSPACE/plugin-source/platforms/vencord/userplugins/gifFolders/native.ts" $pluginTarget -Force
+          Copy-Item "$env:GITHUB_WORKSPACE/plugin-source/platforms/vencord/userplugins/gifFolders/styles.css" $pluginTarget -Force
+          Copy-Item "$env:GITHUB_WORKSPACE/plugin-source/platforms/vencord/userplugins/gifFolders/LICENSE" $pluginTarget -Force
+
+      - name: Install Vencord dependencies
+        working-directory: vencord-source
+        shell: pwsh
+        run: pnpm install --frozen-lockfile
+
+      - name: Type-check Vencord
+        working-directory: vencord-source
+        shell: pwsh
+        run: pnpm test:ts
+
+      - name: Lint Vesper's GIF Folders
+        working-directory: vencord-source
+        shell: pwsh
+        run: pnpm exec oxlint src/userplugins/gifFolders/index.tsx src/userplugins/gifFolders/native.ts
+
+      - name: Build Vencord with Vesper's GIF Folders
+        working-directory: vencord-source
+        shell: pwsh
+        run: pnpm build --dev
+
+      - name: Package Vesper Vencord
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -like "vencord-v*") {
+            $version = $env:GITHUB_REF_NAME.Substring("vencord-v".Length)
+          } else {
+            $version = "preview-$env:GITHUB_RUN_NUMBER"
+          }
+          & "$env:GITHUB_WORKSPACE/plugin-source/packaging/vencord/package-build-vencord.ps1" -VencordRoot "$env:GITHUB_WORKSPACE/vencord-source" -PluginRoot "$env:GITHUB_WORKSPACE/plugin-source" -OutputRoot "$env:GITHUB_WORKSPACE/output" -Version $version
+
+      - name: Upload testable Actions artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Vesper-Vencord-Windows-x64
+          path: |
+            output/*.zip
+            output/*.sha256.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v3
+        with:
+          name: Vesper's GIF Folders for Vencord ${{ github.ref_name }}
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-alpha.') || contains(github.ref_name, '-preview.') || contains(github.ref_name, '-beta.') || contains(github.ref_name, '-rc.') }}
+          files: |
+            output/*.zip
+            output/*.sha256.txt
+          body: |
+            Windows x64 custom Vencord desktop package with Vesper's GIF Folders integrated.
+
+            The ZIP contains the compiled Vencord desktop payload and the official Vencord command-line installer. It patches an existing Discord Desktop installation; it is not a standalone Discord installer.
+
+            Close Discord before installing or uninstalling. Keep %LOCALAPPDATA%\VesperVencord in place while the custom build is installed.
+            See the included installation guide before installing.

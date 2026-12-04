@@ -1,64 +1,84 @@
 # Vesper's GIF Folders for Vencord
 
-This directory contains the Vencord-targeted source of Vesper's GIF Folders. It is kept separate from the Equicord package source at the repository root so the two client targets can evolve without overwriting each other.
+A Windows x64 Vencord desktop build with Vesper's GIF Folders pre-integrated. This is the easy-install distribution for people who use Vencord and do not want to clone or compile the source themselves.
 
-## Validation status
+## Download the Vencord package
 
-Validated on **4 December 2026** with a local Vencord development checkout and Discord PTB.
+**Windows x64:** [Open Vencord Releases](https://github.com/clearlyviolet/Vespers-GIF-Folders/releases)
 
-Checks completed:
-- `pnpm test:ts`
-- `pnpm exec oxlint src/userplugins/gifFolders/index.tsx` (0 warnings, 0 errors)
-- `pnpm build --dev`
+Download the ZIP named Vesper-Vencord-Windows-x64-<version>.zip and the matching .sha256.txt file.
 
-In-client checks confirmed:
-- The plugin starts and its chat-bar icon appears.
-- The manager opens.
-- Media can be saved through Discord context menus.
-- Folder management and sending saved GIFs work.
-- Saved data persists after restarting PTB.
-- Full-library JSON backup creation works.
+The ZIP contains:
+- A compiled Vencord desktop payload with Vesper's GIF Folders included.
+- The official Vencord command-line installer.
+- Install and uninstall scripts.
+- Build information, corresponding-source references, licenses, and SHA-256 checksums.
 
-An isolated test harness also exercised JSON restore with chunked and truncated data plus a synthetic stream above 512 MiB, supported media signatures, exported-folder path mapping, native file writing (byte and Base64 payloads), reserved-name/path-traversal sanitization, and Discord-favorite import ordering/deduplication. These checks do not replace a manual PTB UI test of every import/export action; complete those before treating the port as fully feature-validated.
+**This is not a standalone Discord installer.** It applies a custom Vencord build to an existing Discord Desktop installation. The package does not include Discord itself.
 
-## Requirements
+### Quick installation
 
-- A Vencord source checkout.
-- Node.js and the pnpm version required by that Vencord checkout.
-- A desktop Discord installation. Discord PTB is the tested target for this port.
+1. Download and extract the latest Vencord ZIP.
+2. Close Discord completely.
+3. Run Install-VesperVencord.bat.
+4. Select the Discord installation you want to modify in the official Vencord installer.
+5. Open Discord and enable **GifFolders** under **Settings > Vencord > Plugins**.
+6. Keep %LOCALAPPDATA%\VesperVencord in place while Vencord is installed. The loader uses the compiled files stored there. Package updates do not delete existing settings or themes.
 
-## Install into a Vencord source checkout
+To remove the modification, close Discord and run Uninstall-VesperVencord.bat from the installed package folder. The script restores the original Discord installation and can remove the compiled payload and CLI while preserving Vencord settings and themes.
+
+See docs/INSTALL-VENCORD.md inside the ZIP for the full guide.
+
+## Compatibility
+
+| Target | Status |
+| --- | --- |
+| Vencord Desktop, Windows x64 | Prebuilt Vesper Vencord package |
+| Vencord development build | Source port also available |
+| Discord PTB | Tested target; the installer can also target other detected Discord Desktop installations |
+| Discord Web / browser | Not supported for native file operations |
+
+The prebuilt Vencord package is currently distributed for Windows x64. Other operating systems can use the source-build procedure below if they have a supported Vencord development environment.
+
+## Build from source
+
+For contributors and users on other platforms:
 
 1. Clone Vencord and install its dependencies, following the [official Vencord documentation](https://docs.vencord.dev/).
-2. Create src/userplugins/gifFolders inside the Vencord source directory.
-3. Copy the contents of this gifFolders directory (index.tsx, native.ts, styles.css, and LICENSE) into that directory.
-4. From the Vencord repository root, run:
+2. Copy index.tsx, native.ts, styles.css, and LICENSE from this folder into src/userplugins/gifFolders in the Vencord source checkout.
+3. From the Vencord repository root, run pnpm test:ts, pnpm exec oxlint src/userplugins/gifFolders/index.tsx src/userplugins/gifFolders/native.ts, and pnpm build --dev.
+4. Close Discord and inject the development build into the intended Discord installation with pnpm inject -- --branch ptb.
+5. Start Discord PTB and enable **GifFolders** under Vencord's Plugins settings.
 
-       pnpm.cmd test:ts
-       pnpm.cmd exec oxlint src/userplugins/gifFolders/index.tsx
-       pnpm.cmd build --dev
+The inject command uses the local Vencord build and its development data directory. It can replace an existing modification on the selected Discord installation. Do not run it against another Discord installation unless that is the intended target.
 
-5. Close Discord PTB, then install the development build into PTB:
+## Features
 
-       pnpm.cmd inject -- --branch ptb
+- Create multiple folders for saved media.
+- Save GIFs, images, and supported video files from Discord context menus.
+- Import Discord's native GIF favorites.
+- Rename, search, reorder, move, and bulk-select saved items.
+- Cache media locally so saved items can continue working when source links expire or become unavailable.
+- Create a portable full-library JSON backup and restore it in another Vesper installation.
+- Export media files with folder names preserved, then import the exported folder structure or individual supported files.
+- Send several GIFs in succession without closing the manager.
+- Keyboard shortcut to open or close the manager (Alt+G by default).
+- Adjustable grid layout, preview behavior, and interface options.
+- Find duplicate entries using URL, exact-file, and visual-frame comparisons where the runtime supports image decoding.
 
-6. Start Discord PTB and make sure **GifFolders** is enabled under Vencord's Plugins settings.
+**Backup and restore:** Backup JSON creates one portable .giffolders.json file for the whole library. The importer restores embedded media up to the 20 MB per-file limit; larger or unavailable items depend on their original links. Export files writes media as regular files while preserving folders; use Import exported folder to restore that folder structure.
 
-The inject script uses the local Vencord build and its development data directory. The installer may replace an existing modification on the selected PTB installation. Do not run it against another Discord installation unless that is the intended target.
+## Releases and source
 
-## Updating
+- Vencord package releases use tags named vencord-vX.Y.Z.
+- The Windows package is built by the GitHub Actions workflow at .github/workflows/build-vencord.yml from a pinned Vencord source commit.
+- BUILD-INFO.txt in each ZIP records the exact Vencord, plugin, and installer versions/commits.
+- The Equicord distribution is separate: see the [Vesper Edition releases](https://github.com/clearlyviolet/Vespers-GIF-Folders/releases).
 
-Copy the updated gifFolders files into src/userplugins/gifFolders again, rerun the checks and build, then run the PTB injection step with Discord closed.
+## Privacy, credits, and license
 
-## Notes
+The plugin stores folder metadata and media cache locally through the client storage facilities. It does not provide a hosted account or cloud-sync service.
 
-- This is a source plugin for a custom Vencord development build, not a standalone plugin installer for the official prebuilt client.
-- The native.ts helper provides desktop-only media download and folder export operations. Browser clients do not provide those native filesystem operations.
-- The JSON backup embeds supported cached/downloaded media up to the per-file size limit. Items that cannot be embedded remain dependent on their original links.
-- Keep a backup of your GIF library before switching clients or testing import/restore behavior.
+This project is derived from the Vencord-style GIF Folders work originally published by **Thunde**. Existing copyright and license notices in the source files are retained. Changes and additional maintenance should be credited separately from the original work.
 
-## Credits and license
-
-This project is derived from the Vencord-style GIF Folders work originally published by **Thunde**. Existing copyright and license notices are retained. Changes and additional maintenance should be credited separately from the original work.
-
-Licensed under **GNU GPL version 3 or later**. See LICENSE for the full license text.
+Licensed under **GNU GPL version 3 or later**. See LICENSE.
