@@ -158,7 +158,7 @@ Equilotl CLI SHA-256: $equilotlHash
 # SHA256SUMS covers every file in the extracted package except the manifest itself.
 $checksumPath = Join-Path $packageRoot "SHA256SUMS.txt"
 $checksumLines = foreach ($file in (Get-ChildItem -LiteralPath $packageRoot -File -Recurse | Sort-Object FullName)) {
-    $relative = [System.IO.Path]::GetRelativePath($packageRoot, $file.FullName).Replace("\", "/")
+    $relative = $file.FullName.Substring($packageRoot.Length + 1).Replace("\", "/")
     $hash = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
     "$hash  $relative"
 }
