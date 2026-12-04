@@ -72,6 +72,15 @@ function defaultNameFromUrl(url) {
     }
 }
 
+function isDiscordAttachmentUrl(url) {
+    try {
+        const parsed = new URL(url);
+        return /(^|\.)discordapp\.(?:com|net)$/i.test(parsed.hostname) && parsed.pathname.includes("/attachments/");
+    } catch {
+        return false;
+    }
+}
+
 function getFolderNames() {
     const names = Object.keys(folders);
     const seen = new Set();
@@ -90,8 +99,26 @@ async function persist() {
 function normalizeEntry(raw) {
     if (!raw || typeof raw !== "object") return null;
     const shareSrc = raw.shareSrc || raw.originalSrc || raw.src;
-    const mediaSrc = raw.mediaSrc || raw.src || shareSrc;
+    let mediaSrc = raw.mediaSrc || raw.src || shareSrc;
     if (typeof shareSrc !== "string" || !/^https?:\/\//i.test(shareSrc)) return null;
+
+    // Older Kittycord saves preferred Discord's media proxy URL. When that URL
+    // lacks animated=true, Discord may serve a static WebP rendition of a GIF.
+    // Point those legacy entries back at the original attachment URL; a verified
+    // animated variant is kept untouched.
+    if (typeof mediaSrc === "string" && isDiscordAttachmentUrl(shareSrc)) {
+        try {
+            const original = new URL(shareSrc);
+            const media = new URL(mediaSrc);
+            const originalIsAnimation = /\.(gif|webp)$/i.test(original.pathname);
+            const proxyIsTranscoded = /(^|\.)media\.discordapp\.net$/i.test(media.hostname) || media.searchParams.get("format") === "webp";
+            const proxyIsMarkedAnimated = media.searchParams.get("animated") === "true";
+            if (originalIsAnimation && proxyIsTranscoded && !proxyIsMarkedAnimated) mediaSrc = shareSrc;
+        } catch {
+            // Keep the stored value if either URL is malformed.
+        }
+    }
+
     return {
         id: typeof raw.id === "string" && raw.id ? raw.id : makeId(),
         shareSrc,
@@ -138,34 +165,125 @@ function toast(text, variant = "default") {
     catch (error) { console.warn("[Vesper GIF Folders] Toast failed:", error); }
 }
 
+function isDirectMediaUrl(url) {
+    if (!url) return false;
+    try {
+        const parsed = new URL(url);
+        const host = parsed.hostname.toLowerCase();
+        if ((host === "tenor.com" && parsed.pathname.startsWith("/view/")) || (host === "giphy.com" && parsed.pathname.startsWith("/gifs/"))) return false;
+        if (/\.(gif|webp|png|jpe?g|mp4|webm|mov|m4v|avi|mkv)$/i.test(parsed.pathname)) return true;
+        if (parsed.searchParams.get("format") === "gif") return true;
+        return /(^|\.)discordapp\.(?:com|net)$/i.test(host) && parsed.pathname.includes("/attachments/");
+    } catch {
+        return /\.(gif|webp|png|jpe?g|mp4|webm|mov|m4v|avi|mkv)(?:[?#]|$)/i.test(url);
+    }
+}
+
+function preferDomVariant(domSrc, baseUrl) {
+    if (!domSrc || !baseUrl) return null;
+    try {
+        const dom = new URL(domSrc);
+        const base = new URL(baseUrl);
+        if (dom.origin === base.origin && dom.pathname === base.pathname && isDirectMediaUrl(domSrc)) return domSrc;
+    } catch {
+        // A malformed or relative source is not a richer media URL.
+    }
+    return null;
+}
+
+function resolveFromMessageEmbeds(props, hint) {
+    const message = props && props.message;
+    if (!message) return null;
+
+    const domSrc = props.itemSrc || props.src;
+    const attachments = message.attachments || [];
+    const attachment = attachments.find(item =>
+        [item.url, item.proxy_url].includes(domSrc) || (hint && [item.url, item.proxy_url].includes(hint))
+    ) || (attachments.length === 1 ? attachments[0] : undefined);
+
+    if (attachment) {
+        const originalUrl = attachment.url || null;
+        const richer = preferDomVariant(domSrc, originalUrl);
+        if (richer) return richer;
+        if (isDirectMediaUrl(originalUrl)) return originalUrl;
+        if (attachment.proxy_url && isDirectMediaUrl(attachment.proxy_url)) return attachment.proxy_url;
+    }
+
+    const embeds = message.embeds || [];
+    let embed = embeds.find(item =>
+        item.url === hint || item.url === domSrc ||
+        [item.video, item.image, item.thumbnail].some(media => media && [media.url, media.proxyURL, media.proxy_url].some(url => url === domSrc || url === hint))
+    );
+    if (!embed) embed = embeds.find(item => item.type === "gifv" || item.type === "image") || (embeds.length === 1 ? embeds[0] : undefined);
+
+    const media = embed && (embed.video || embed.image || embed.thumbnail);
+    const mediaUrl = media && (media.proxyURL || media.proxy_url || media.url);
+    return mediaUrl ? (preferDomVariant(domSrc, mediaUrl) || mediaUrl) : null;
+}
+
+function resolveShareUrl(props) {
+    const links = [props && props.itemHref, props && props.href].filter(value => typeof value === "string" && value.length);
+    if (links.length) return links[0];
+
+    const embeds = props && props.message && props.message.embeds || [];
+    if (embeds.length === 1 && typeof embeds[0].url === "string" && embeds[0].url) return embeds[0].url;
+
+    const sources = [props && props.itemSrc, props && props.src].filter(value => typeof value === "string" && value.length);
+    return sources[0] || null;
+}
+
+function resolveMediaUrl(props, shareUrl) {
+    const fromMessage = resolveFromMessageEmbeds(props, shareUrl);
+    if (fromMessage) return fromMessage;
+
+    const values = [props && props.itemSrc, props && props.itemOriginal, props && props.original, props && props.itemHref, props && props.src, props && props.href]
+        .filter(value => typeof value === "string" && value.length);
+    const unique = [...new Set(values)];
+    return unique.find(isDirectMediaUrl) || shareUrl || unique[0] || null;
+}
+
 function candidatesFromProps(props) {
     const found = [];
     const message = props && props.message;
+    const domSrc = props && (props.itemSrc || props.src);
+    const linkHint = props && (props.itemHref || props.href);
+
     if (message) {
-        for (const attachment of message.attachments || []) {
+        const attachments = message.attachments || [];
+        const matchingAttachment = attachments.find(item =>
+            [item.url, item.proxy_url].includes(domSrc) || (linkHint && [item.url, item.proxy_url].includes(linkHint))
+        );
+        const attachmentList = matchingAttachment ? [matchingAttachment] : attachments;
+
+        for (const attachment of attachmentList) {
             const shareSrc = attachment.url || attachment.proxy_url;
-            const mediaSrc = attachment.proxy_url || attachment.url;
+            const mediaSrc = (matchingAttachment ? resolveMediaUrl(props, shareSrc) : null) || attachment.url || attachment.proxy_url;
             const contentType = attachment.content_type || "";
-            if (shareSrc && mediaSrc && (/^(image|video)\//i.test(contentType) || /\.(gif|webp|png|jpe?g|mp4|webm|mov)(?:[?#]|$)/i.test(shareSrc))) {
+            if (shareSrc && mediaSrc && (/^(image|video)\//i.test(contentType) || isDirectMediaUrl(shareSrc) || isDirectMediaUrl(mediaSrc))) {
                 found.push({ shareSrc, mediaSrc, contentType, name: attachment.filename || defaultNameFromUrl(shareSrc) });
             }
         }
-        for (const embed of message.embeds || []) {
+
+        const embeds = message.embeds || [];
+        const matchingEmbed = embeds.find(item =>
+            item.url === linkHint || item.url === domSrc ||
+            [item.video, item.image, item.thumbnail].some(media => media && [media.url, media.proxyURL, media.proxy_url].some(url => url === domSrc || url === linkHint))
+        );
+        const embedList = matchingEmbed ? [matchingEmbed] : embeds;
+        for (const embed of embedList) {
             const media = embed.video || embed.image || embed.thumbnail;
-            const mediaSrc = media && (media.proxyURL || media.proxy_url || media.url);
+            const mediaSrc = media && ((matchingEmbed ? resolveMediaUrl(props, embed.url || linkHint) : null) || media.proxyURL || media.proxy_url || media.url);
             const shareSrc = embed.url || (media && (media.url || media.proxyURL || media.proxy_url));
-            if (shareSrc && mediaSrc && (embed.type === "gifv" || embed.type === "image" || /\.(gif|webp|png|jpe?g|mp4|webm|mov)(?:[?#]|$)/i.test(mediaSrc))) {
+            if (shareSrc && mediaSrc && (embed.type === "gifv" || embed.type === "image" || isDirectMediaUrl(mediaSrc))) {
                 found.push({ shareSrc, mediaSrc, contentType: embed.video ? "video/*" : "image/*", name: defaultNameFromUrl(mediaSrc) });
             }
         }
     }
 
-    const directSrc = props && (props.itemSrc || props.src || props.itemOriginal || props.original);
-    const directHref = props && (props.itemHref || props.href);
-    if (directSrc || directHref) {
-        const mediaSrc = directSrc || directHref;
-        const shareSrc = directHref || mediaSrc;
-        if (/^https?:\/\//i.test(mediaSrc)) {
+    if (!found.length || (!message && (domSrc || linkHint))) {
+        const shareSrc = resolveShareUrl(props);
+        const mediaSrc = resolveMediaUrl(props, shareSrc);
+        if (shareSrc && mediaSrc && /^https?:\/\//i.test(mediaSrc)) {
             found.push({
                 shareSrc,
                 mediaSrc,
@@ -434,15 +552,16 @@ function MediaTile({ entry, onSend, onRename, onRemove }) {
     }, [entry.id, entry.mediaSrc]);
 
     const isVideo = (entry.contentType || "").startsWith("video/") || /\.(mp4|webm|mov)(?:[?#]|$)/i.test(entry.mediaSrc);
+    const sendOnClick = event => onSend(event);
+    const previewStyle = { width: "100%", height: 112, objectFit: "contain", background: "var(--background-tertiary)", borderRadius: 6, cursor: "pointer" };
     const preview = isVideo
-        ? h("video", { src, controls: true, muted: true, loop: true, playsInline: true, style: { width: "100%", height: 112, objectFit: "contain", background: "var(--background-tertiary)", borderRadius: 6 } })
-        : h("img", { src, loading: "lazy", alt: entry.name, style: { width: "100%", height: 112, objectFit: "contain", background: "var(--background-tertiary)", borderRadius: 6 } });
+        ? h("video", { src, autoPlay: true, controls: false, muted: true, loop: true, playsInline: true, onClick: sendOnClick, title: "Click to send", style: previewStyle })
+        : h("img", { src, loading: "lazy", alt: entry.name, title: "Click to send", onClick: sendOnClick, style: previewStyle });
 
     return h("div", { style: { minWidth: 0, border: "1px solid var(--border-subtle)", borderRadius: 9, padding: 8, background: "var(--background-secondary)" } },
         h("div", { style: { minHeight: 112, display: "flex", alignItems: "center", justifyContent: "center" } }, preview),
         h("div", { style: { marginTop: 7, fontSize: 12, fontWeight: 600, color: TEXT_COLOR, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, entry.name),
         h("div", { style: { display: "flex", gap: 5, marginTop: 7, flexWrap: "wrap" } },
-            h("button", { style: buttonStyle({ flex: 1 }), onClick: onSend }, "Send"),
             h("button", { style: buttonStyle(), onClick: onRename }, "Rename"),
             h("button", { style: buttonStyle({ color: "var(--status-danger)" }), onClick: onRemove }, "Remove")
         )
@@ -519,14 +638,6 @@ function ManagerModal({ modalProps }) {
         refresh();
     }
 
-    function isDiscordAttachmentUrl(url) {
-        try {
-            const parsed = new URL(url);
-            return /(^|\.)discordapp\.(?:com|net)$/i.test(parsed.hostname) && parsed.pathname.includes("/attachments/");
-        } catch {
-            return false;
-        }
-    }
 
     function uploadFilename(entry, blob) {
         let filename = "";
@@ -536,29 +647,78 @@ function ManagerModal({ modalProps }) {
             // Use the content type below when the URL has no usable filename.
         }
 
-        if (!/\.(gif|webp|png|jpe?g|mp4|webm|mov)$/i.test(filename)) {
-            const extensions = {
-                "image/gif": "gif",
-                "image/webp": "webp",
-                "image/png": "png",
-                "image/jpeg": "jpg",
-                "video/mp4": "mp4",
-                "video/webm": "webm",
-                "video/quicktime": "mov"
-            };
-            const extension = extensions[(blob.type || "").toLowerCase()] || "bin";
-            filename = "vesper-media." + extension;
+        const extensions = {
+            "image/gif": "gif",
+            "image/webp": "webp",
+            "image/png": "png",
+            "image/jpeg": "jpg",
+            "video/mp4": "mp4",
+            "video/webm": "webm",
+            "video/quicktime": "mov"
+        };
+        const mimeExtension = extensions[(blob.type || "").toLowerCase()];
+        if (mimeExtension) {
+            filename = "vesper-media." + mimeExtension;
+        } else if (!/\.(gif|webp|png|jpe?g|mp4|webm|mov)$/i.test(filename)) {
+            filename = "vesper-media.bin";
         }
 
         return filename.replace(/[^a-z0-9._-]/gi, "_").slice(0, 120) || "vesper-media.bin";
     }
 
+    async function fetchUploadBlob(url) {
+        if (!url) return null;
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 15000);
+        try {
+            const response = await fetch(url, { credentials: "omit", signal: controller.signal });
+            if (!response.ok) return null;
+            const length = Number(response.headers.get("content-length") || 0);
+            if (length > MAX_CACHE_BYTES) return null;
+            const blob = await response.blob();
+            return blob.size > 0 && blob.size <= MAX_CACHE_BYTES ? blob : null;
+        } catch {
+            return null;
+        } finally {
+            clearTimeout(timeout);
+        }
+    }
+
+    function isAnimatedSafeUpload(entry, blob, sourceUrl) {
+        if ((blob.type || "").toLowerCase() !== "image/webp") return true;
+        try {
+            const source = new URL(sourceUrl || entry.mediaSrc);
+            const original = new URL(entry.shareSrc);
+            const preview = new URL(entry.mediaSrc);
+            const originalIsWebp = /\.webp$/i.test(original.pathname);
+            const sourceIsAnimated = source.searchParams.get("animated") === "true";
+            const previewIsAnimated = preview.searchParams.get("animated") === "true";
+            const sourceIsOriginal = source.origin === original.origin && source.pathname === original.pathname;
+            // A WebP proxy without animated=true may be a single-frame rendition
+            // of a GIF. The preview flag only validates bytes fetched from that
+            // preview URL, never a separate request to the original share URL.
+            return originalIsWebp || sourceIsAnimated || (!sourceIsOriginal && previewIsAnimated);
+        } catch {
+            return false;
+        }
+    }
+
     async function sendAsFreshAttachment(channelId, entry) {
         try {
-            let blob = await readCachedBlob(entry.mediaSrc);
+            let blob = await fetchUploadBlob(entry.shareSrc);
+            if (blob && !isAnimatedSafeUpload(entry, blob, entry.shareSrc)) blob = null;
+
+            // If the original signed URL is expired or blocked, fall back to a cached
+            // copy only when it is known to preserve animation. A static proxy WebP
+            // is deliberately rejected so the caller can send the original link.
+            if (!blob) {
+                const cached = await readCachedBlob(entry.mediaSrc);
+                if (cached && isAnimatedSafeUpload(entry, cached, entry.mediaSrc)) blob = cached;
+            }
             if (!blob && isDiscordAttachmentUrl(entry.shareSrc)) {
                 await cacheMedia(entry);
-                blob = await readCachedBlob(entry.mediaSrc);
+                const cached = await readCachedBlob(entry.mediaSrc);
+                if (cached && isAnimatedSafeUpload(entry, cached, entry.mediaSrc)) blob = cached;
             }
             if (!blob || !blob.size || blob.size > MAX_CACHE_BYTES) return false;
 
@@ -582,20 +742,21 @@ function ManagerModal({ modalProps }) {
         }
     }
 
-    async function sendEntry(entry) {
+    async function sendEntry(entry, clickEvent) {
         const channel = Util.getCurrentChannel();
         if (!channel || !channel.id) {
             toast("Couldn't find the current channel.", "critical");
             return;
         }
+        const keepManagerOpen = !!(clickEvent && (clickEvent.ctrlKey || clickEvent.metaKey));
 
         try {
-            const uploaded = await sendAsFreshAttachment(channel.id, entry);
+            const uploaded = isDiscordAttachmentUrl(entry.shareSrc) ? await sendAsFreshAttachment(channel.id, entry) : false;
             if (!uploaded) {
                 await Util.sendMessage(channel.id, { content: entry.shareSrc });
             }
-            modalProps.onClose();
-            toast("Media sent to chat.", "success");
+            if (!keepManagerOpen) modalProps.onClose();
+            toast(keepManagerOpen ? "Media sent. The folder manager remains open." : "Media sent to chat.", "success");
         } catch (error) {
             console.error("[Vesper GIF Folders] Couldn't send media:", error);
             toast("Couldn't send media to chat. Check the Kittycord console for details.", "critical");
@@ -668,7 +829,7 @@ function ManagerModal({ modalProps }) {
                     currentItems.map(entry => h(MediaTile, {
                         key: entry.id,
                         entry,
-                        onSend: () => sendEntry(entry),
+                        onSend: event => sendEntry(entry, event),
                         onRename: () => renameEntry(entry),
                         onRemove: () => void removeEntry(entry)
                     }))

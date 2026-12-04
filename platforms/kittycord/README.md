@@ -19,7 +19,8 @@ The plugin is loaded by Kittycord's built-in custom plugin system. It does not p
 - Right-click a supported GIF, image, or video in a message and choose **Save to Vesper's GIF Folders**.
 - Use the GIF button in the chat bar or the **Open Vesper's GIF Folders** toolbox action to open the manager.
 - Use **Alt+G** to open or close the manager.
-- Create, rename, and delete folders; search saved items; send saved media to the active chat; rename or remove entries.
+- Click a saved media preview to send it to the active chat. Hold Ctrl (or Cmd on macOS) while clicking to send and keep the manager open.
+- Rename or remove saved entries, and create, rename, or delete folders.
 - Use **Backup JSON** and **Import JSON** to move your library between supported Vesper clients.
 
 ## Backup compatibility
@@ -34,12 +35,12 @@ The import size limit is 200 MB and embedded media is restored only when each fi
 
 - Kittycord Desktop with **Custom Plugins** enabled.
 - This custom plugin uses browser APIs available to Kittycord's renderer and cannot use Kittycord's native `native.ts` helpers. Local media caching is therefore best-effort and depends on whether the media URL can be fetched from Kittycord.
-- The **Send** action uses Kittycord's message API. Cached Discord attachments can be re-uploaded as fresh files; other media is sent through its original share URL when upload bytes are unavailable. Discord upload limits and channel permissions still apply.
+- Clicking a preview sends directly: provider GIFs use their original share URL, while Discord attachments are uploaded from the original attachment bytes when available. Static proxy WebP thumbnails are rejected rather than re-uploaded as frozen GIFs. Discord upload limits and channel permissions still apply.
 - This is a .plugin.js custom plugin, not a standalone Kittycord build, browser extension, or Discord installer.
 
 ## Validation status
 
-The local Kittycord QA build successfully discovered and loaded this `.plugin.js`, ran its `start()` lifecycle at the Init stage, and registered its context-menu patches. Automated tests cover delayed React initialization, manager rendering, folder persistence, saving an attachment, sending provider links through Kittycord's message API, and re-uploading cached Discord attachments. A live send in an authenticated chat is still pending.
+The local Kittycord QA build successfully discovered and loaded this `.plugin.js`, ran its `start()` lifecycle at the Init stage, and registered its context-menu patches. Automated tests cover delayed React initialization, manager rendering, folder persistence, saving attachments while preserving an `animated=true` DOM URL, migrating legacy proxy URLs, click-to-send behavior, provider links, uploading original animated Discord attachments, and rejecting static cached WebP thumbnails. A live send in an authenticated chat is still pending.
 
 ## Source and license
 
