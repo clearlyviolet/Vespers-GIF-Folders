@@ -73,6 +73,13 @@ Copy-Item -LiteralPath (Join-Path $PluginRoot "LICENSE") -Destination (Join-Path
 Copy-Item -LiteralPath (Join-Path $EquicordRoot "LICENSE") -Destination (Join-Path $licensesTarget "Equicord-LICENSE.txt")
 Invoke-WebRequest -Uri "https://raw.githubusercontent.com/Equicord/Equilotl/$($equilotlRelease.tag_name)/LICENSE" -OutFile (Join-Path $licensesTarget "Equilotl-LICENSE.txt")
 
+foreach ($batchName in @("Install-VesperEdition.bat", "Uninstall-VesperEdition.bat")) {
+    $batchPath = Join-Path $packageRoot $batchName
+    $batchContent = [System.IO.File]::ReadAllText($batchPath)
+    $batchContent = [System.Text.RegularExpressions.Regex]::Replace($batchContent, "\\r?\\n", "`r`n")
+    [System.IO.File]::WriteAllText($batchPath, $batchContent, [System.Text.Encoding]::ASCII)
+}
+
 $quickStart = @"
 VESPER EDITION - WINDOWS x64
 
