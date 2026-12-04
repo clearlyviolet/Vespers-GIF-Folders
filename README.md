@@ -2,7 +2,7 @@
 
 [English](#english) · [Português (Brasil)](#português-brasil)
 
-A Discord media-folder plugin with two ready-to-install Windows x64 distributions: **Vesper Edition for Equicord** and **Vesper's GIF Folders for Vencord**.
+A Discord media-folder plugin with ready-to-install Windows x64 distributions for **Equicord** and **Vencord**, plus a custom `.plugin.js` port for **Kittycord**.
 
 ---
 
@@ -29,9 +29,11 @@ Quick installation:
 
 See [the full Windows installation guide](docs/INSTALL-EN.md).
 
-For a ready-to-install **Vencord Windows x64 package**, open the [Vencord releases](https://github.com/clearlyviolet/Vespers-GIF-Folders/releases). For source builds and other platforms, see the [Vencord port and installation guide](platforms/vencord/README.md).
+For a ready-to-install **Vencord Windows x64 package**, open the [Vencord releases](https://github.com/clearlyviolet/Vespers-GIF-Folders/releases). For source builds and other platforms, see the [Vencord port and installation guide](platforms/vencord/README.md). Kittycord users can install the [Kittycord custom-plugin port](platforms/kittycord/README.md).
 
 ### Plugin features
+
+Feature availability varies by client. The Kittycord port is experimental and currently provides folder management, context-menu saving, media previews, and JSON backup/restore; see its guide for current limits.
 
 - Create multiple folders for saved media.
 - Save GIFs, images, and supported video files from Discord context menus.
@@ -54,13 +56,14 @@ For a ready-to-install **Vencord Windows x64 package**, open the [Vencord releas
 | Equicord Desktop, Windows x64 | Vesper Edition build target |
 | Equicord development build | Plugin source has been built and tested locally |
 | Vencord Desktop, Windows x64 | Prebuilt Vesper Vencord package; source build also available |
+| Kittycord Desktop | Experimental `.plugin.js` port; custom-loader and startup validated locally; signed-in chat UI validation pending |
 | Discord Web / browser | Not supported for native file operations |
 
-The plugin lives in `src/userplugins/gifFolders` when building Equicord from source. The custom plugin build process is documented in [Equicord's official guide](https://docs.equicord.org/installing/custom-plugin/).
+The plugin lives in `src/userplugins/gifFolders` when building Equicord from source. The custom plugin build process is documented in [Equicord's official guide](https://docs.equicord.org/installing/custom-plugin/). Kittycord uses its own custom `.plugin.js` loader; see the [Kittycord port guide](platforms/kittycord/README.md).
 
 ### Source build and releases
 
-The Equicord Windows package is built by [GitHub Actions](.github/workflows/build-vesper-edition.yml). A separate [Vencord workflow](.github/workflows/build-vencord.yml) builds the Vencord port and packages it with the official Vencord CLI for Windows x64.
+The Equicord Windows package is built by [GitHub Actions](.github/workflows/build-vesper-edition.yml). A separate [Vencord workflow](.github/workflows/build-vencord.yml) builds the Vencord port and packages it with the official Vencord CLI for Windows x64. The Kittycord port is installed as a custom `.plugin.js` and is not part of either package workflow.
 
 - Push a tag named `edition-vX.Y.Z` to build and publish a GitHub Release.
 - Push a tag named `vencord-vX.Y.Z` to build and publish the Vencord Windows x64 package.
@@ -106,9 +109,11 @@ Instalação rápida:
 
 Consulte o [guia completo de instalação em português](docs/INSTALL-PT-BR.md).
 
-Para uma versão pronta para instalar do **Vencord para Windows x64**, acesse os [releases do Vencord](https://github.com/clearlyviolet/Vespers-GIF-Folders/releases). Para compilar o código-fonte ou usar outros sistemas, consulte o [guia do Vencord](platforms/vencord/README.md).
+Para uma versão pronta para instalar do **Vencord para Windows x64**, acesse os [releases do Vencord](https://github.com/clearlyviolet/Vespers-GIF-Folders/releases). Para compilar o código-fonte ou usar outros sistemas, consulte o [guia do Vencord](platforms/vencord/README.md). Usuários do Kittycord podem instalar o [port de plugin personalizado para Kittycord](platforms/kittycord/README.md).
 
 ### Funcionalidades do plugin
+
+A disponibilidade das funções varia conforme o cliente. O port Kittycord é experimental e atualmente oferece gerenciamento de pastas, salvamento pelo menu de contexto, prévias de mídia e backup/restauração JSON; consulte o guia dele para conhecer as limitações atuais.
 
 - Crie várias pastas para organizar suas mídias salvas.
 - Salve GIFs, imagens e vídeos compatíveis pelo menu de contexto do Discord.
@@ -131,13 +136,14 @@ Para uma versão pronta para instalar do **Vencord para Windows x64**, acesse os
 | Equicord Desktop, Windows x64 | Plataforma-alvo da Vesper Edition |
 | Equicord em compilação de desenvolvimento | Código do plugin compilado e testado localmente |
 | Vencord Desktop, Windows x64 | Pacote Vesper Vencord pronto para instalar; código-fonte também disponível |
+| Kittycord Desktop | Port experimental `.plugin.js`; carregamento e inicialização verificados localmente; validação em chat autenticado pendente |
 | Discord Web / navegador | Sem suporte para operações nativas de arquivos |
 
-Ao compilar o Equicord a partir do código-fonte, o plugin fica em `src/userplugins/gifFolders`. O processo de plugins personalizados está descrito no [guia oficial do Equicord](https://docs.equicord.org/installing/custom-plugin/).
+Ao compilar o Equicord a partir do código-fonte, o plugin fica em `src/userplugins/gifFolders`. O processo de plugins personalizados está descrito no [guia oficial do Equicord](https://docs.equicord.org/installing/custom-plugin/). O Kittycord usa seu próprio carregador de `.plugin.js`; consulte o [guia do port Kittycord](platforms/kittycord/README-PT-BR.md).
 
 ### Código-fonte e lançamentos
 
-O pacote Windows do Equicord é compilado pelo [GitHub Actions](.github/workflows/build-vesper-edition.yml). Um [workflow separado para Vencord](.github/workflows/build-vencord.yml) compila a versão Vencord e a empacota com o CLI oficial do Vencord para Windows x64.
+O pacote Windows do Equicord é compilado pelo [GitHub Actions](.github/workflows/build-vesper-edition.yml). Um [workflow separado para Vencord](.github/workflows/build-vencord.yml) compila a versão Vencord e a empacota com o CLI oficial do Vencord para Windows x64. O port Kittycord é instalado como plugin personalizado `.plugin.js` e não usa esses workflows de pacote.
 
 - Envie uma tag com o nome `edition-vX.Y.Z` para compilar e publicar um GitHub Release.
 - Envie uma tag `vencord-vX.Y.Z` para compilar e publicar o pacote Vencord para Windows x64.
