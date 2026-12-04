@@ -1,0 +1,108 @@
+name: Build Vesper Edition
+
+on:
+  workflow_dispatch:
+    inputs:
+      equicord_ref:
+        description: Equicord branch, tag, or commit to build against
+        required: false
+        default: main
+        type: string
+  push:
+    tags:
+      - "edition-v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: vesper-edition-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows-x64:
+    name: Build Windows x64 package
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out Vesper plugin source
+        uses: actions/checkout@v6
+        with:
+          path: plugin-source
+
+      - name: Check out Equicord source
+        uses: actions/checkout@v6
+        with:
+          repository: Equicord/Equicord
+          ref: ${{ github.event.inputs.equicord_ref || 'main' }}
+          path: equicord-source
+
+      - name: Set up Node.js and pnpm
+        uses: pnpm/setup@v1
+        with:
+          package-json-file: equicord-source/package.json
+          runtime: node@24
+          cache: true
+          cache-dependency-path: equicord-source/pnpm-lock.yaml
+          install: false
+
+      - name: Add Vesper's GIF Folders to Equicord
+        shell: pwsh
+        run: |
+          $pluginTarget = Join-Path $env:GITHUB_WORKSPACE "equicord-source/src/userplugins/gifFolders"
+          New-Item -ItemType Directory -Path $pluginTarget -Force | Out-Null
+          Copy-Item "$env:GITHUB_WORKSPACE/plugin-source/index.tsx" $pluginTarget -Force
+          Copy-Item "$env:GITHUB_WORKSPACE/plugin-source/native.ts" $pluginTarget -Force
+          Copy-Item "$env:GITHUB_WORKSPACE/plugin-source/styles.css" $pluginTarget -Force
+
+      - name: Install Equicord dependencies
+        working-directory: equicord-source
+        shell: pwsh
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Equicord with Vesper's GIF Folders
+        working-directory: equicord-source
+        shell: pwsh
+        run: pnpm build
+
+      - name: Package Vesper Edition
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -like "edition-v*") {
+            $version = $env:GITHUB_REF_NAME.Substring("edition-v".Length)
+          } else {
+            $version = "preview-$env:GITHUB_RUN_NUMBER"
+          }
+
+          & "$env:GITHUB_WORKSPACE/plugin-source/packaging/windows/package-build.ps1" `
+            -EquicordRoot "$env:GITHUB_WORKSPACE/equicord-source" `
+            -PluginRoot "$env:GITHUB_WORKSPACE/plugin-source" `
+            -OutputRoot "$env:GITHUB_WORKSPACE/output" `
+            -Version $version
+
+      - name: Upload testable Actions artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Vesper-Edition-Windows-x64
+          path: |
+            output/*.zip
+            output/*.sha256.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v3
+        with:
+          name: Vesper Edition ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            output/*.zip
+            output/*.sha256.txt
+          body: |
+            Windows x64 custom Equicord package with Vesper's GIF Folders integrated.
+
+            The ZIP contains the compiled desktop payload and the official Equilotl CLI. It patches an existing Discord Desktop installation; it is not a standalone Discord installer.
+
+            See the included Portuguese and English installation guides before installing.
