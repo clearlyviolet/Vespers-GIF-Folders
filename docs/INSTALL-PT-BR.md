@@ -13,7 +13,7 @@ A Vesper Edition é uma compilação personalizada do Equicord Desktop com o Ves
 
 ## Instalar
 
-1. Abra a [página de Releases](https://github.com/Kazielc/Vespers-GIF-Folders/releases).
+1. Abra a [página de Releases](https://github.com/clearlyviolet/Vespers-GIF-Folders/releases).
 2. Baixe o arquivo `Vesper-Edition-Windows-x64-*.zip) da versão desejada.
 3. Extraia o ZIP para uma pasta temporária.
 4. Opcional, mas recomendado: confira o SHA-256 do ZIP usando o arquivo `.sha256.txt` disponibilizado na mesma Release.

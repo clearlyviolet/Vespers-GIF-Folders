@@ -13,7 +13,7 @@ Vesper Edition is a custom Equicord Desktop build with Vesper's GIF Folders incl
 
 ## Install
 
-1. Open the [Releases page](https://github.com/Kazielc/Vespers-GIF-Folders/releases).
+1. Open the [Releases page](https://github.com/clearlyviolet/Vespers-GIF-Folders/releases).
 2. Download the `Vesper-Edition-Windows-x64-*.zip` asset for the version you want.
 3. Extract the ZIP to a temporary folder.
 4. Optional but recommended: verify the ZIP's SHA-256 using the `.sha256.txt` file attached to the same Release.

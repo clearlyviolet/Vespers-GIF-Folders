@@ -136,9 +136,9 @@ $sourceInfo = @"
 CORRESPONDING SOURCE CODE
 
 Vesper's GIF Folders
-Repository: https://github.com/Kazielc/Vespers-GIF-Folders
+Repository: https://github.com/clearlyviolet/Vespers-GIF-Folders
 Exact source commit: $pluginCommit
-Source URL: https://github.com/Kazielc/Vespers-GIF-Folders/tree/$pluginCommit
+Source URL: https://github.com/clearlyviolet/Vespers-GIF-Folders/tree/$pluginCommit
 
 Equicord
 Repository: https://github.com/Equicord/Equicord

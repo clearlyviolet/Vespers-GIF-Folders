@@ -10,7 +10,7 @@ A Discord media-folder plugin and the source repository for **Vesper Edition**, 
 
 ### Download Vesper Edition
 
-**Windows x64 package:** [Open GitHub Releases](https://github.com/Kazielc/Vespers-GIF-Folders/releases)
+**Windows x64 package:** [Open GitHub Releases](https://github.com/clearlyviolet/Vespers-GIF-Folders/releases)
 
 The release ZIP contains:
 - The Equicord desktop patch payload, compiled with Vesper's GIF Folders included.
@@ -84,7 +84,7 @@ The plugin is licensed under **GNU GPL version 3 or later**. See [LICENSE](LICEN
 
 ### Baixar a Vesper Edition
 
-**Pacote para Windows x64:** [Abrir a página de Releases](https://github.com/Kazielc/Vespers-GIF-Folders/releases)
+**Pacote para Windows x64:** [Abrir a página de Releases](https://github.com/clearlyviolet/Vespers-GIF-Folders/releases)
 
 O ZIP de lançamento contém:
 - Os arquivos compilados do Equicord Desktop, com o Vesper's GIF Folders integrado.
