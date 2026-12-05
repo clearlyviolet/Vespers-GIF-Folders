@@ -37,6 +37,10 @@ import {
 
 const logger = new Logger("GifFolders");
 
+// Platform-specific GIPHY application key. This is a client-side identifier,
+// not a server secret; GIPHY requests are made directly from the desktop client.
+const BUILT_IN_GIPHY_API_KEY = "5DaxFTIzxzd8nYsMKw1TRAFnsY84Lxrj";
+
 // Tracks the "Replying to Username" state the chat bar shows after clicking a
 // message's Reply button. Used so sending a GIF while that's active attaches it as
 // a reply instead of a plain message, matching what typing-and-sending would do.
@@ -134,9 +138,11 @@ const settings = definePluginSettings({
     },
     giphyApiKey: {
         type: OptionType.STRING,
-        description: "GIPHY API key for the built-in GIF search picker. Create a key at developers.giphy.com. Use a separate key for each Vesper client.",
+        displayName: "GIPHY API Key Override (optional)",
+        description: "Optional override for the built-in Vesper key. Leave empty to use Vesper's included GIPHY key.",
         default: "",
-        placeholder: "Paste your GIPHY API key"
+        placeholder: "Optional: paste your own GIPHY API key",
+        componentProps: { type: "password", autoComplete: "off", spellCheck: false }
     },
     maxCacheSize: {
         type: OptionType.SELECT,
@@ -5481,6 +5487,8 @@ async function getGiphyCustomerId(apiKey: string): Promise<string> {
 
 function GiphySearchModal({ modalProps }: { modalProps: RenderModalProps; }) {
     const { language, giphyApiKey } = settings.use(["language", "giphyApiKey"]);
+    const configuredApiKey = typeof giphyApiKey === "string" ? giphyApiKey.trim() : "";
+    const effectiveApiKey = configuredApiKey || BUILT_IN_GIPHY_API_KEY;
     const [query, setQuery] = useState("");
     const [results, setResults] = useState<GiphyApiGif[]>([]);
     const [activeQuery, setActiveQuery] = useState("");
@@ -5512,7 +5520,7 @@ function GiphySearchModal({ modalProps }: { modalProps: RenderModalProps; }) {
     };
 
     const loadPage = React.useCallback(async (searchTerm: string, pageOffset: number, replace: boolean) => {
-        const key = typeof giphyApiKey === "string" ? giphyApiKey.trim() : "";
+        const key = effectiveApiKey;
         if (!key) {
             setResults([]);
             setError("");
@@ -5596,16 +5604,16 @@ function GiphySearchModal({ modalProps }: { modalProps: RenderModalProps; }) {
                 setLoadingMore(false);
             }
         }
-    }, [giphyApiKey, language]);
+    }, [effectiveApiKey, language]);
 
     React.useEffect(() => {
-        if (!giphyApiKey || typeof giphyApiKey !== "string" || !giphyApiKey.trim()) return;
+        if (!effectiveApiKey) return;
         const timer = window.setTimeout(() => { void loadPage(query, 0, true); }, query.trim() ? 500 : 250);
         return () => {
             window.clearTimeout(timer);
             activeController.current?.abort();
         };
-    }, [query, giphyApiKey, language, loadPage]);
+    }, [query, effectiveApiKey, language, loadPage]);
 
     async function sendGiphyResult(gif: GiphyApiGif) {
         if (!gif.url || !/^https:\/\/(?:www\.)?giphy\.com\//i.test(gif.url)) {
@@ -5646,7 +5654,7 @@ function GiphySearchModal({ modalProps }: { modalProps: RenderModalProps; }) {
     }
 
     const hasMore = offset < totalCount && results.length > 0;
-    const apiKeyReady = typeof giphyApiKey === "string" && !!giphyApiKey.trim();
+    const apiKeyReady = !!effectiveApiKey;
 
     return (
         <Modal {...modalProps} title="GIPHY Search" size="lg" actions={[]}>
@@ -5675,10 +5683,10 @@ function GiphySearchModal({ modalProps }: { modalProps: RenderModalProps; }) {
                     <div style={{ padding: 18, borderRadius: 10, background: "var(--background-secondary)", display: "flex", flexDirection: "column", gap: 8 }}>
                         <strong>{tr(language, "Connect GIPHY Search", "Conectar pesquisa GIPHY")}</strong>
                         <span style={{ fontSize: 13, opacity: 0.8 }}>
-                            {tr(language, "Add a GIPHY API key in Plugins → GIF Folders → Settings. Each Vesper client needs its own key.", "Adicione uma chave da API do GIPHY em Plugins → GIF Folders → Configurações. Cada cliente Vesper precisa da própria chave.")}
+                            {tr(language, "Vesper includes a built-in GIPHY key. You can optionally set your own override in Plugins → GIF Folders → Settings.", "O Vesper já inclui uma chave GIPHY. Opcionalmente, você pode informar uma chave própria em Plugins → GIF Folders → Configurações.")}
                         </span>
                         <a href="https://developers.giphy.com/dashboard/" target="_blank" rel="noreferrer" style={{ color: "var(--text-link)", fontSize: 13 }}>
-                            {tr(language, "Create a GIPHY API key", "Criar uma chave da API do GIPHY")}
+                            {tr(language, "Get your own GIPHY API key (optional)", "Obter sua própria chave GIPHY (opcional)")}
                         </a>
                     </div>
                 ) : null}

@@ -6,13 +6,13 @@ O Vesper inclui uma pesquisa integrada ao GIPHY. Abra **GIPHY Search** no gerenc
 
 ### Configuração
 
-1. Crie uma aplicação e uma chave de API no [GIPHY Developers Dashboard](https://developers.giphy.com/dashboard/).
-2. Use uma chave separada para cada edição/cliente Vesper, conforme a orientação do GIPHY.
-3. No Equicord ou Vencord, abra as configurações do plugin **GIF Folders** e informe a chave em **GIPHY API Key**.
-4. No Kittycord, abra **Configurações → Plugins**, localize **VesperGifFoldersKittycord**, clique na engrenagem do cartão e informe a chave em **GIPHY API Key**. O campo é mascarado como senha.
-5. Feche e abra novamente a janela do Vesper. A busca começa com os GIFs em alta.
+1. **Não é necessária nenhuma configuração:** cada distribuição oficial do Vesper já inclui sua própria chave de API do GIPHY. A pesquisa funciona imediatamente após a instalação.
+2. Opcionalmente, você pode informar sua própria chave para substituir a chave incluída:
+   - **Equicord/Vencord:** abra **Plugins → GIF Folders → Settings** e preencha **GIPHY API Key Override (optional)**.
+   - **Kittycord:** abra **Configurações → Plugins → VesperGifFoldersKittycord**, clique na engrenagem e preencha **GIPHY API Key Override (optional)**.
+3. Deixe o campo vazio para continuar usando a chave integrada do Vesper. A chave personalizada, quando informada, é armazenada nas configurações locais do cliente.
 
-A chave é salva nas configurações locais do respectivo cliente e é enviada diretamente ao GIPHY nas requisições. Ela não é incorporada ao código-fonte nem enviada a um servidor do Vesper. Como as chamadas são feitas pelo próprio cliente, trate a chave como um identificador de aplicação, não como um segredo de servidor, e não a publique em commits ou capturas de tela.
+Cada edição usa uma chave de aplicação própria, separada das demais plataformas. Como a API do GIPHY deve ser acessada diretamente pelo cliente, a chave padrão faz parte do pacote e pode ser inspecionada por usuários tecnicamente experientes. Ela é um identificador público de aplicação, não um segredo de servidor. Não use credenciais privadas ou chaves de serviços que exijam sigilo nesse campo.
 
 ### O que a pesquisa faz
 
@@ -25,7 +25,7 @@ A chave é salva nas configurações locais do respectivo cliente e é enviada d
 
 ### Limites e regras importantes
 
-- Chaves beta do GIPHY têm limite padrão de 100 chamadas de API por hora. Pesquisas, tendências e a obtenção inicial do identificador anônimo do cliente consomem chamadas.
+- Cada chave beta do GIPHY tem limite padrão de 100 chamadas de API por hora. Pesquisas, tendências e a obtenção inicial do identificador anônimo do cliente consomem chamadas. Para ultrapassar esse limite, o responsável pelo aplicativo precisa solicitar a aprovação de uma chave de produção no painel do GIPHY; a aprovação pode envolver cobrança.
 - A classificação padrão é PG-13.
 - A pesquisa depende de conexão com a internet e da disponibilidade da API do GIPHY.
 - Tenor não faz parte desta integração.
@@ -40,13 +40,13 @@ Vesper includes an integrated GIPHY search tool. Open **GIPHY Search** from the 
 
 ### Setup
 
-1. Create an application and an API key in the [GIPHY Developers Dashboard](https://developers.giphy.com/dashboard/).
-2. Use a separate key for each Vesper client/edition, as required by GIPHY's platform guidance.
-3. In Equicord or Vencord, open the **GIF Folders** plugin settings and enter the key in **GIPHY API Key**.
-4. In Kittycord, open **Settings → Plugins**, find **VesperGifFoldersKittycord**, click the gear on its plugin card, and enter the key in **GIPHY API Key**. The field is masked as a password.
-5. Close and reopen the Vesper window. Trending GIFs load automatically.
+1. **No setup is required:** each official Vesper distribution already includes its own GIPHY API key. Search works immediately after installation.
+2. Optionally, you can provide your own key to override the bundled one:
+   - **Equicord/Vencord:** open **Plugins → GIF Folders → Settings** and fill in **GIPHY API Key Override (optional)**.
+   - **Kittycord:** open **Settings → Plugins → VesperGifFoldersKittycord**, click the gear, and fill in **GIPHY API Key Override (optional)**.
+3. Leave the field empty to keep using Vesper's built-in key. A custom override, when provided, is stored in that client's local settings.
 
-The key is stored in that client's local plugin settings and sent directly to GIPHY with API requests. It is not compiled into source code or sent to a Vesper server. Because requests are made from the client, treat the key as an application identifier rather than a server secret, and do not publish it in commits or screenshots.
+Each edition uses its own application key, separate from the other platforms. GIPHY requires API requests to be made directly from the client, so the bundled key is part of the package and can be inspected by technically experienced users. Treat it as a public application identifier, not a server secret. Do not put private credentials or keys for services that require secrecy in this field.
 
 ### Features
 
@@ -59,7 +59,7 @@ The key is stored in that client's local plugin settings and sent directly to GI
 
 ### Limits and important restrictions
 
-- GIPHY beta keys have a default limit of 100 API calls per hour. Search, trending, and the initial anonymous customer ID request count toward that limit.
+- Each GIPHY beta key has a default limit of 100 API calls per hour. Search, trending, and the initial anonymous customer ID request count toward that limit. To exceed it, the app owner must apply for a production key in the GIPHY dashboard; approval may involve pricing.
 - The default content rating is PG-13.
 - Search requires an internet connection and GIPHY API availability.
 - Tenor is not part of this integration.

@@ -64,6 +64,10 @@ const LOCAL_SRC_PREFIX = "gif-folders-local://";
 const EMPTY_PREVIEW_SRC = "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=";
 const UserSettingsProtoStore = findByPropsLazy("updateAsync", "getCurrentValue");
 const DEFAULT_FOLDERS = ["Favorites 1", "Favorites 2"];
+
+// The Kittycord-specific GIPHY application key is a public client identifier,
+// not a server secret. Requests are sent directly from the desktop client.
+const BUILT_IN_GIPHY_API_KEY = "HsfDbPQeSmHd7w9ERQ7Pwn8v4qi0PL5Z";
 const DEFAULT_SETTINGS = Object.freeze({
     language: "en",
     chatBarIcon: "gorilla",
@@ -191,9 +195,9 @@ function setSetting(key, value, syncNative = true) {
 const nativeSettings = definePluginSettings({
     giphyApiKey: {
         type: OptionType.STRING,
-        displayName: "GIPHY API Key",
-        description: "API key used by GIPHY Search. Stored locally in Kittycord settings.",
-        placeholder: "Paste your GIPHY API key",
+        displayName: "GIPHY API Key Override (optional)",
+        description: "Optional override for the built-in Vesper key. Leave empty to use Vesper's included GIPHY key.",
+        placeholder: "Optional: paste your own GIPHY API key",
         default: "",
         componentProps: { type: "password", autoComplete: "off", spellCheck: false },
         onChange(value) {
@@ -4245,11 +4249,11 @@ function SettingsPanel({ onBack }) {
         h("div", { style: { borderTop: "1px solid var(--border-subtle)", paddingTop: 8, display: "flex", flexDirection: "column", gap: 7 } },
             h("strong", { style: { color: TEXT_COLOR, fontSize: 13 } }, "GIPHY Search"),
             h("label", { style: { display: "flex", flexDirection: "column", gap: 5 } },
-                h("span", { style: { fontSize: 12, fontWeight: 650, color: TEXT_COLOR } }, tr("GIPHY API Key", "Chave da API do GIPHY")),
-                h("input", { type: "password", value: settings.giphyApiKey || "", placeholder: tr("Paste your GIPHY API key", "Cole sua chave da API do GIPHY"), onChange: event => setSetting("giphyApiKey", event.target.value), autoComplete: "off", spellCheck: false, style: inputStyle({ width: "100%" }) })
+                h("span", { style: { fontSize: 12, fontWeight: 650, color: TEXT_COLOR } }, tr("GIPHY API Key Override (optional)", "Substituição da chave GIPHY (opcional)")),
+                h("input", { type: "password", value: settings.giphyApiKey || "", placeholder: tr("Leave blank to use Vesper's built-in key", "Deixe vazio para usar a chave integrada do Vesper"), onChange: event => setSetting("giphyApiKey", event.target.value), autoComplete: "off", spellCheck: false, style: inputStyle({ width: "100%" }) })
             ),
-            h("a", { href: "https://developers.giphy.com/dashboard/", target: "_blank", rel: "noreferrer", style: { color: "var(--text-link)", fontSize: 11 } }, tr("Create a GIPHY API key", "Criar uma chave da API do GIPHY")),
-            h("span", { style: { fontSize: 11, opacity: 0.65 } }, tr("Use a separate API key for each Vesper client. Search results are not stored in your Vesper library.", "Use uma chave separada para cada cliente Vesper. Os resultados da busca não são armazenados na biblioteca do Vesper."))
+            h("a", { href: "https://developers.giphy.com/dashboard/", target: "_blank", rel: "noreferrer", style: { color: "var(--text-link)", fontSize: 11 } }, tr("Get your own GIPHY API key (optional)", "Obter sua própria chave GIPHY (opcional)")),
+            h("span", { style: { fontSize: 11, opacity: 0.65 } }, tr("Vesper includes a built-in key for Kittycord. Leave this field empty for automatic setup. Search results are not stored in your Vesper library.", "O Vesper já inclui uma chave para o Kittycord. Deixe este campo vazio para configuração automática. Os resultados não são armazenados na biblioteca do Vesper."))
         ),
         h("div", { style: { borderTop: "1px solid var(--border-subtle)", paddingTop: 8 } },
             h("strong", { style: { color: TEXT_COLOR, fontSize: 13 } }, tr("Window Width", "Largura da janela")),
@@ -4860,6 +4864,8 @@ async function getGiphyCustomerId(apiKey) {
 
 function GiphySearchModal({ modalProps }) {
     const React = getReact();
+    const configuredApiKey = typeof settings.giphyApiKey === "string" ? settings.giphyApiKey.trim() : "";
+    const effectiveApiKey = configuredApiKey || BUILT_IN_GIPHY_API_KEY;
     const [query, setQuery] = React.useState("");
     const [results, setResults] = React.useState([]);
     const [activeQuery, setActiveQuery] = React.useState("");
@@ -4889,7 +4895,7 @@ function GiphySearchModal({ modalProps }) {
     };
 
     const loadPage = React.useCallback(async (searchTerm, pageOffset, replace) => {
-        const key = typeof settings.giphyApiKey === "string" ? settings.giphyApiKey.trim() : "";
+        const key = effectiveApiKey;
         if (!key) {
             setResults([]);
             setError("");
@@ -4966,16 +4972,16 @@ function GiphySearchModal({ modalProps }) {
                 setLoadingMore(false);
             }
         }
-    }, []);
+    }, [effectiveApiKey, settings.language]);
 
     React.useEffect(() => {
-        if (!settings.giphyApiKey || !String(settings.giphyApiKey).trim()) return;
+        if (!effectiveApiKey) return;
         const timer = window.setTimeout(() => { void loadPage(query, 0, true); }, query.trim() ? 500 : 250);
         return () => {
             window.clearTimeout(timer);
             activeController.current && activeController.current.abort();
         };
-    }, [query, loadPage, settings.giphyApiKey, settings.language]);
+    }, [query, loadPage, effectiveApiKey, settings.language]);
 
     async function sendGiphyResult(gif) {
         if (!gif.url || !/^https:\/\/(?:www\.)?giphy\.com\//i.test(gif.url)) {
@@ -5016,7 +5022,7 @@ function GiphySearchModal({ modalProps }) {
     }
 
     const hasMore = offset < totalCount && results.length > 0;
-    const apiKeyReady = typeof settings.giphyApiKey === "string" && !!settings.giphyApiKey.trim();
+    const apiKeyReady = !!effectiveApiKey;
 
     return h(Util.ModalRoot, Object.assign({}, modalProps, {
         size: "large",
@@ -5051,8 +5057,8 @@ function GiphySearchModal({ modalProps }) {
                 ),
                 !apiKeyReady ? h("div", { style: { padding: 18, borderRadius: 10, background: "var(--background-secondary)", display: "flex", flexDirection: "column", gap: 8 } },
                     h("strong", null, tr("Connect GIPHY Search", "Conectar pesquisa GIPHY")),
-                    h("span", { style: { fontSize: 13, opacity: 0.8 } }, tr("Add a GIPHY API key in Vesper Settings. Each Vesper client needs its own key.", "Adicione uma chave da API do GIPHY nas configurações do Vesper. Cada cliente Vesper precisa da própria chave.")),
-                    h("a", { href: "https://developers.giphy.com/dashboard/", target: "_blank", rel: "noreferrer", style: { color: "var(--text-link)", fontSize: 13 } }, tr("Create a GIPHY API key", "Criar uma chave da API do GIPHY"))
+                    h("span", { style: { fontSize: 13, opacity: 0.8 } }, tr("Vesper includes a built-in GIPHY key. You can optionally set your own override in Vesper Settings.", "O Vesper já inclui uma chave GIPHY. Opcionalmente, você pode informar uma chave própria nas configurações do Vesper.")),
+                    h("a", { href: "https://developers.giphy.com/dashboard/", target: "_blank", rel: "noreferrer", style: { color: "var(--text-link)", fontSize: 13 } }, tr("Get your own GIPHY API key (optional)", "Obter sua própria chave GIPHY (opcional)"))
                 ) : null,
                 error ? h("div", { role: "alert", style: { color: "var(--status-danger)", fontSize: 13, padding: 8 } }, error) : null,
                 apiKeyReady ? h("div", { style: { fontSize: 12, opacity: 0.7 } }, (activeQuery.trim() ? tr("Results for: ", "Resultados para: ") + activeQuery : tr("Trending GIFs", "GIFs em alta")) + (loading ? " · " + tr("Searching…", "Buscando…") : "")) : null,
