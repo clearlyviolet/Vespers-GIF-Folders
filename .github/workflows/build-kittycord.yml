@@ -109,7 +109,7 @@ jobs:
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v3
         with:
-          name: Vesper's GIF Folders for Kittycord ${{ github.ref_name }}
+          name: Vesper's GIF Folders ${{ github.ref_name }} for Kittycord | para Kittycord
           generate_release_notes: false
           prerelease: ${{ contains(github.ref_name, '-alpha.') || contains(github.ref_name, '-preview.') || contains(github.ref_name, '-beta.') || contains(github.ref_name, '-rc.') }}
           files: |
@@ -119,11 +119,44 @@ jobs:
             output/desktop.asar.sha256
             output/version.txt
           body: |
-            Native Kittycord desktop build for Windows x64 with Vesper's GIF Folders integrated.
+            ## English
 
-            The ZIP contains the standalone Kittycord desktop payload, install/uninstall scripts, source references, licenses, build information, and SHA-256 checksums. It patches an existing Discord Desktop installation; it is not a standalone Discord installer.
+            ### Vesper's GIF Folders for Kittycord · Windows x64
 
-            This distribution uses Kittycord's normal per-user data directory and preserves existing settings, plugins, themes, and Vesper's GIF Folders library. The embedded Kittycord updater is disabled so it cannot replace this Vesper build with a different client distribution from the shared repository.
+            This native Kittycord desktop build integrates Vesper's GIF Folders with Kittycord's first-party plugin manager and native settings.
 
-            Close Discord before installing or uninstalling. Keep %LOCALAPPDATA%\VesperKittycord in place while the custom build is installed.
-            See the included Portuguese and English installation guides before installing.
+            **Highlights**
+            - Search GIPHY's trending GIFs or search by keyword, preview results, and send GIFs directly to the current Discord chat.
+            - A platform-specific GIPHY application key is included. No personal API key or setup is required; an optional override is available in the plugin settings.
+            - GIPHY search results are sent to chat only and are not saved to Vesper folders, media cache, or backups.
+            - The embedded Kittycord updater is disabled to prevent it from replacing this custom distribution.
+
+            **Package contents**
+            The ZIP includes the standalone Kittycord desktop payload, installation and uninstallation scripts, source references, licenses, build information, and SHA-256 checksums. The desktop.asar payload, its checksum, and the version file are also attached separately to this release.
+
+            **Installation**
+            This package patches an existing Discord Desktop installation. It is not a standalone Discord installer. Close Discord completely before installing or uninstalling. Keep %LOCALAPPDATA%\VesperKittycord in place while the custom build is installed.
+
+            See the [GIPHY Search guide](https://github.com/clearlyviolet/Vespers-GIF-Folders/blob/main/docs/GIPHY-SEARCH.md).
+
+            ---
+
+            ## Português (Brasil)
+
+            ### Vesper's GIF Folders para Kittycord · Windows x64
+
+            Esta compilação nativa do Kittycord integra o Vesper's GIF Folders ao gerenciador oficial de plugins e às configurações nativas do Kittycord.
+
+            **Destaques**
+            - Pesquise GIFs em alta no GIPHY ou use palavras-chave, visualize os resultados e envie GIFs diretamente ao bate-papo atual do Discord.
+            - A chave de aplicação GIPHY específica desta plataforma já está incluída. Não é necessário obter ou configurar uma chave pessoal; há uma opção para substituí-la nas configurações do plugin.
+            - Os resultados da pesquisa GIPHY são enviados ao bate-papo e não são salvos nas pastas, no cache de mídia ou nos backups do Vesper.
+            - O atualizador interno do Kittycord fica desativado para impedir que substitua esta distribuição personalizada.
+
+            **Conteúdo do pacote**
+            O ZIP inclui os arquivos independentes do Kittycord para computador, scripts de instalação e desinstalação, referências ao código-fonte, licenças, informações da compilação e checksums SHA-256. O arquivo desktop.asar, seu checksum e o arquivo de versão também estão anexados separadamente a esta release.
+
+            **Instalação**
+            Este pacote modifica uma instalação existente do Discord para computador. Não é um instalador independente do Discord. Feche completamente o Discord antes de instalar ou desinstalar. Mantenha %LOCALAPPDATA%\VesperKittycord no computador enquanto a compilação personalizada estiver instalada.
+
+            Consulte também o [guia da Pesquisa GIPHY](https://github.com/clearlyviolet/Vespers-GIF-Folders/blob/main/docs/GIPHY-SEARCH.md).

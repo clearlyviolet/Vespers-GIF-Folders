@@ -97,15 +97,49 @@ jobs:
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v3
         with:
-          name: Vesper Edition ${{ github.ref_name }}
+          name: Vesper Edition ${{ github.ref_name }} | Edição Vesper para Equicord
           generate_release_notes: false
           prerelease: ${{ contains(github.ref_name, '-alpha.') || contains(github.ref_name, '-preview.') || contains(github.ref_name, '-beta.') || contains(github.ref_name, '-rc.') }}
           files: |
             output/*.zip
             output/*.sha256.txt
           body: |
-            Windows x64 custom Equicord package with Vesper's GIF Folders integrated.
+            ## English
 
-            The ZIP contains the compiled desktop payload and the official Equilotl CLI. It patches an existing Discord Desktop installation; it is not a standalone Discord installer.
+            ### Vesper Edition for Equicord · Windows x64
 
-            See the included Portuguese and English installation guides before installing.
+            Vesper's GIF Folders is integrated into a custom Equicord desktop build.
+
+            **Highlights**
+            - Search GIPHY's trending GIFs or search by keyword, preview results, and send GIFs directly to the current Discord chat.
+            - A platform-specific GIPHY application key is included. No personal API key or setup is required; an optional override is available in the plugin settings.
+            - GIPHY search results are sent to chat only and are not saved to Vesper folders, media cache, or backups.
+
+            **Package contents**
+            The ZIP includes the compiled Equicord desktop payload, the official Equilotl CLI, installation and uninstallation scripts, installation guides, third-party notices, licenses, and a SHA-256 checksum.
+
+            **Installation**
+            This package patches an existing Discord Desktop installation. It is not a standalone Discord installer. Read the English installation guide included in the ZIP before installing.
+
+            See the [GIPHY Search guide](https://github.com/clearlyviolet/Vespers-GIF-Folders/blob/main/docs/GIPHY-SEARCH.md).
+
+            ---
+
+            ## Português (Brasil)
+
+            ### Vesper Edition para Equicord · Windows x64
+
+            O Vesper's GIF Folders está integrado a uma compilação personalizada do Equicord para computador.
+
+            **Destaques**
+            - Pesquise GIFs em alta no GIPHY ou use palavras-chave, visualize os resultados e envie GIFs diretamente ao bate-papo atual do Discord.
+            - A chave de aplicação GIPHY específica desta plataforma já está incluída. Não é necessário obter ou configurar uma chave pessoal; há uma opção para substituí-la nas configurações do plugin.
+            - Os resultados da pesquisa GIPHY são enviados ao bate-papo e não são salvos nas pastas, no cache de mídia ou nos backups do Vesper.
+
+            **Conteúdo do pacote**
+            O ZIP inclui os arquivos compilados do Equicord para computador, a ferramenta oficial de linha de comando Equilotl, scripts de instalação e desinstalação, guias de instalação, avisos de terceiros, licenças e um checksum SHA-256.
+
+            **Instalação**
+            Este pacote modifica uma instalação existente do Discord para computador. Não é um instalador independente do Discord. Leia o guia de instalação em português incluído no ZIP antes de instalar.
+
+            Consulte também o [guia da Pesquisa GIPHY](https://github.com/clearlyviolet/Vespers-GIF-Folders/blob/main/docs/GIPHY-SEARCH.md).

@@ -1,0 +1,168 @@
+name: Sync bilingual release notes
+
+on:
+  push:
+    tags:
+      - "release-notes-v*"
+
+permissions:
+  contents: write
+
+jobs:
+  update-release-notes:
+    name: Update the three platform releases
+    runs-on: ubuntu-latest
+    steps:
+      - name: Update existing release titles and descriptions
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const version = context.ref.replace("refs/tags/release-notes-v", "");
+            const commonEn = [
+              "**Highlights**",
+              "- Search GIPHY's trending GIFs or search by keyword, preview results, and send GIFs directly to the current Discord chat.",
+              "- A platform-specific GIPHY application key is included. No personal API key or setup is required; an optional override is available in the plugin settings.",
+              "- GIPHY search results are sent to chat only and are not saved to Vesper folders, media cache, or backups."
+            ].join("\n");
+            const commonPt = [
+              "**Destaques**",
+              "- Pesquise GIFs em alta no GIPHY ou use palavras-chave, visualize os resultados e envie GIFs diretamente ao bate-papo atual do Discord.",
+              "- A chave de aplicação GIPHY específica desta plataforma já está incluída. Não é necessário obter ou configurar uma chave pessoal; há uma opção para substituí-la nas configurações do plugin.",
+              "- Os resultados da pesquisa GIPHY são enviados ao bate-papo e não são salvos nas pastas, no cache de mídia ou nos backups do Vesper."
+            ].join("\n");
+
+            const releases = [
+              {
+                tag: `edition-v${version}`,
+                name: `Vesper Edition ${version} | Edição Vesper para Equicord`,
+                english: [
+                  "### Vesper Edition for Equicord · Windows x64",
+                  "",
+                  "Vesper's GIF Folders is integrated into a custom Equicord desktop build.",
+                  "",
+                  commonEn,
+                  "",
+                  "**Package contents**",
+                  "The ZIP includes the compiled Equicord desktop payload, the official Equilotl CLI, installation and uninstallation scripts, installation guides, third-party notices, licenses, and a SHA-256 checksum.",
+                  "",
+                  "**Installation**",
+                  "This package patches an existing Discord Desktop installation. It is not a standalone Discord installer. Read the English installation guide included in the ZIP before installing.",
+                  "",
+                  "See the [GIPHY Search guide](https://github.com/clearlyviolet/Vespers-GIF-Folders/blob/main/docs/GIPHY-SEARCH.md)."
+                ].join("\n"),
+                portuguese: [
+                  "### Vesper Edition para Equicord · Windows x64",
+                  "",
+                  "O Vesper's GIF Folders está integrado a uma compilação personalizada do Equicord para computador.",
+                  "",
+                  commonPt,
+                  "",
+                  "**Conteúdo do pacote**",
+                  "O ZIP inclui os arquivos compilados do Equicord para computador, a ferramenta oficial de linha de comando Equilotl, scripts de instalação e desinstalação, guias de instalação, avisos de terceiros, licenças e um checksum SHA-256.",
+                  "",
+                  "**Instalação**",
+                  "Este pacote modifica uma instalação existente do Discord para computador. Não é um instalador independente do Discord. Leia o guia de instalação em português incluído no ZIP antes de instalar.",
+                  "",
+                  "Consulte também o [guia da Pesquisa GIPHY](https://github.com/clearlyviolet/Vespers-GIF-Folders/blob/main/docs/GIPHY-SEARCH.md)."
+                ].join("\n")
+              },
+              {
+                tag: `vencord-v${version}`,
+                name: `Vesper's GIF Folders ${version} for Vencord | para Vencord`,
+                english: [
+                  "### Vesper's GIF Folders for Vencord · Windows x64",
+                  "",
+                  "Vesper's GIF Folders is integrated into a custom Vencord desktop build.",
+                  "",
+                  commonEn,
+                  "",
+                  "**Package contents**",
+                  "The ZIP includes the compiled Vencord desktop payload, the official Vencord command-line installer, installation and uninstallation scripts, an installation guide, third-party notices, licenses, and a SHA-256 checksum.",
+                  "",
+                  "**Installation**",
+                  "This package patches an existing Discord Desktop installation. It is not a standalone Discord installer. Close Discord before installing or uninstalling. Keep %LOCALAPPDATA%\\VesperVencord in place while the custom build is installed.",
+                  "",
+                  "See the [GIPHY Search guide](https://github.com/clearlyviolet/Vespers-GIF-Folders/blob/main/docs/GIPHY-SEARCH.md)."
+                ].join("\n"),
+                portuguese: [
+                  "### Vesper's GIF Folders para Vencord · Windows x64",
+                  "",
+                  "O Vesper's GIF Folders está integrado a uma compilação personalizada do Vencord para computador.",
+                  "",
+                  commonPt,
+                  "",
+                  "**Conteúdo do pacote**",
+                  "O ZIP inclui os arquivos compilados do Vencord para computador, o instalador oficial de linha de comando do Vencord, scripts de instalação e desinstalação, guia de instalação, avisos de terceiros, licenças e um checksum SHA-256.",
+                  "",
+                  "**Instalação**",
+                  "Este pacote modifica uma instalação existente do Discord para computador. Não é um instalador independente do Discord. Feche o Discord antes de instalar ou desinstalar. Mantenha %LOCALAPPDATA%\\VesperVencord no computador enquanto a compilação personalizada estiver instalada.",
+                  "",
+                  "Consulte também o [guia da Pesquisa GIPHY](https://github.com/clearlyviolet/Vespers-GIF-Folders/blob/main/docs/GIPHY-SEARCH.md)."
+                ].join("\n")
+              },
+              {
+                tag: `kittycord-v${version}`,
+                name: `Vesper's GIF Folders ${version} for Kittycord | para Kittycord`,
+                english: [
+                  "### Vesper's GIF Folders for Kittycord · Windows x64",
+                  "",
+                  "This native Kittycord desktop build integrates Vesper's GIF Folders with Kittycord's first-party plugin manager and native settings.",
+                  "",
+                  commonEn,
+                  "",
+                  "- The embedded Kittycord updater is disabled to prevent it from replacing this custom distribution.",
+                  "",
+                  "**Package contents**",
+                  "The ZIP includes the standalone Kittycord desktop payload, installation and uninstallation scripts, source references, licenses, build information, and SHA-256 checksums. The desktop.asar payload, its checksum, and the version file are also attached separately to this release.",
+                  "",
+                  "**Installation**",
+                  "This package patches an existing Discord Desktop installation. It is not a standalone Discord installer. Close Discord completely before installing or uninstalling. Keep %LOCALAPPDATA%\\VesperKittycord in place while the custom build is installed.",
+                  "",
+                  "See the [GIPHY Search guide](https://github.com/clearlyviolet/Vespers-GIF-Folders/blob/main/docs/GIPHY-SEARCH.md)."
+                ].join("\n"),
+                portuguese: [
+                  "### Vesper's GIF Folders para Kittycord · Windows x64",
+                  "",
+                  "Esta compilação nativa do Kittycord integra o Vesper's GIF Folders ao gerenciador oficial de plugins e às configurações nativas do Kittycord.",
+                  "",
+                  commonPt,
+                  "",
+                  "- O atualizador interno do Kittycord fica desativado para impedir que substitua esta distribuição personalizada.",
+                  "",
+                  "**Conteúdo do pacote**",
+                  "O ZIP inclui os arquivos independentes do Kittycord para computador, scripts de instalação e desinstalação, referências ao código-fonte, licenças, informações da compilação e checksums SHA-256. O arquivo desktop.asar, seu checksum e o arquivo de versão também estão anexados separadamente a esta release.",
+                  "",
+                  "**Instalação**",
+                  "Este pacote modifica uma instalação existente do Discord para computador. Não é um instalador independente do Discord. Feche completamente o Discord antes de instalar ou desinstalar. Mantenha %LOCALAPPDATA%\\VesperKittycord no computador enquanto a compilação personalizada estiver instalada.",
+                  "",
+                  "Consulte também o [guia da Pesquisa GIPHY](https://github.com/clearlyviolet/Vespers-GIF-Folders/blob/main/docs/GIPHY-SEARCH.md)."
+                ].join("\n")
+              }
+            ];
+
+            for (const release of releases) {
+              const { data: existing } = await github.rest.repos.getReleaseByTag({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                tag: release.tag
+              });
+              const body = [
+                "## English",
+                "",
+                release.english,
+                "",
+                "---",
+                "",
+                "## Português (Brasil)",
+                "",
+                release.portuguese
+              ].join("\n");
+              const { data: updated } = await github.rest.repos.updateRelease({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                release_id: existing.id,
+                name: release.name,
+                body
+              });
+              core.info(`Updated ${updated.tag_name}: ${updated.name}`);
+            }
