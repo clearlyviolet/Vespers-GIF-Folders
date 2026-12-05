@@ -1,4 +1,4 @@
-name: Build Vesper Kittycord
+﻿name: Build Vesper Kittycord
 
 on:
   workflow_dispatch:
@@ -9,6 +9,8 @@ on:
         default: 722ded3561f19fca35eea9796229e24807361aae
         type: string
   push:
+    branches:
+      - "kittycord-native-edition"
     tags:
       - "kittycord-v*"
 
