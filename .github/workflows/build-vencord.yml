@@ -104,7 +104,7 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           name: Vesper's GIF Folders for Vencord ${{ github.ref_name }}
-          generate_release_notes: true
+          generate_release_notes: false
           prerelease: ${{ contains(github.ref_name, '-alpha.') || contains(github.ref_name, '-preview.') || contains(github.ref_name, '-beta.') || contains(github.ref_name, '-rc.') }}
           files: |
             output/*.zip
