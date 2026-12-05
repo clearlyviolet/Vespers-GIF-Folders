@@ -132,6 +132,12 @@ const settings = definePluginSettings({
         description: "Show GIF previews as still frames while browsing to reduce animation and decoding workload",
         default: false
     },
+    giphyApiKey: {
+        type: OptionType.STRING,
+        description: "GIPHY API key for the built-in GIF search picker. Create a key at developers.giphy.com. Use a separate key for each Vesper client.",
+        default: "",
+        placeholder: "Paste your GIPHY API key"
+    },
     maxCacheSize: {
         type: OptionType.SELECT,
         onChange: () => applyCacheBudget(),
@@ -147,8 +153,6 @@ const settings = definePluginSettings({
 });
 
 // ---------- Localization ----------
-
-
 
 function tr(language: string, english: string, portuguese: string): string {
     return language === "pt" ? portuguese : english;
@@ -3679,7 +3683,6 @@ async function createSmallerFile(blob: Blob, mimeType: string, targetBytes: numb
     }
 }
 
-
 /**
  * Videos are re-encoded by playing them (silently) into a MediaRecorder at a bitrate
  * worked out from the target size - browsers can encode video, but only in real time,
@@ -4706,7 +4709,6 @@ const CHAT_BAR_ICON_LABELS: Record<ChatBarIconOption, string> = {
     gif: "\"GIF\" text"
 };
 
-
 /** Coerces the stored setting to a safe column count, defaulting to 3 for
  * anything unexpected (missing, corrupted, or pre-this-feature stored data). */
 function getGridColumns(raw: unknown): number {
@@ -5162,7 +5164,6 @@ function settleGridHeight(dialog: HTMLElement, targetDialogHeight: number): () =
     };
 }
 
-
 /**
  * Tightens Discord's own modal chrome around this plugin's content - the
  * header row (title + Discord's own Close "X" button, plus this plugin's own
@@ -5437,6 +5438,349 @@ function openGifFoldersSettingsMenu(e: React.MouseEvent) {
     e.preventDefault();
     e.stopPropagation();
     ContextMenuApi.openContextMenu(e, () => <GifFoldersSettingsMenu />);
+}
+
+const GIPHY_CUSTOMER_ID_KEY = "GifFolders_giphy_customer_id_v1";
+const GIPHY_PAGE_SIZE = 24;
+const GIPHY_POWERED_BY_MARK = "data:image/gif;base64,R0lGODlhZACPANU/AMVOVnNycoSEhHkoyerq6tHR0U5OTiwsKwDT/6iopwkND///ogC76Zkz/1ZWNKlS/lL9mAD/ngDagwCStf//xhP/ol4mJv2WljH/rkoWfv//ndrahIVjpz/ckYct4f/Y1/7PjJ41/wDTfzwSZxwbG4+MdmVkPXHhqpSUk9TG4E7/uno31drao+JcXvt1d6tERP67uL29vZRN27Nr+WZmZo8//o79uz4+PlhYWP9mZv//mQD/mQDM/////wAAAP///yH/C1hNUCBEYXRhWE1QPD94cGFja2V0IGJlZ2luPSLvu78iIGlkPSJXNU0wTXBDZWhpSHpyZVN6TlRjemtjOWQiPz4gPHg6eG1wbWV0YSB4bWxuczp4PSJhZG9iZTpuczptZXRhLyIgeDp4bXB0az0iQWRvYmUgWE1QIENvcmUgNS42LWMwMTQgNzkuMTU2Nzk3LCAyMDE0LzA4LzIwLTA5OjUzOjAyICAgICAgICAiPiA8cmRmOlJERiB4bWxuczpyZGY9Imh0dHA6Ly93d3cudzMub3JnLzE5OTkvMDIvMjItcmRmLXN5bnRheC1ucyMiPiA8cmRmOkRlc2NyaXB0aW9uIHJkZjphYm91dD0iIiB4bWxuczp4bXA9Imh0dHA6Ly9ucy5hZG9iZS5jb20veGFwLzEuMC8iIHhtbG5zOmRjPSJodHRwOi8vcHVybC5vcmcvZGMvZWxlbWVudHMvMS4xLyIgeG1sbnM6eG1wTU09Imh0dHA6Ly9ucy5hZG9iZS5jb20veGFwLzEuMC9tbS8iIHhtbG5zOnN0RXZ0PSJodHRwOi8vbnMuYWRvYmUuY29tL3hhcC8xLjAvc1R5cGUvUmVzb3VyY2VFdmVudCMiIHhtbG5zOnN0UmVmPSJodHRwOi8vbnMuYWRvYmUuY29tL3hhcC8xLjAvc1R5cGUvUmVzb3VyY2VSZWYjIiB4bXA6Q3JlYXRvclRvb2w9IkFkb2JlIFBob3Rvc2hvcCBDUzUgTWFjaW50b3NoIiB4bXA6Q3JlYXRlRGF0ZT0iMjAxMy0wNC0zMFQxMjowMzo1My0wNDowMCIgeG1wOk1ldGFkYXRhRGF0ZT0iMjAxNS0wMS0xMlQxNzoyNzo1Ny0wNTowMCIgeG1wOk1vZGlmeURhdGU9IjIwMTUtMDEtMTJUMTc6Mjc6NTctMDU6MDAiIGRjOmZvcm1hdD0iaW1hZ2UvZ2lmIiB4bXBNTTpJbnN0YW5jZUlEPSJ4bXAuaWlkOkEwRUFFQ0ZEOTJBNDExRTRCMTE3RDUzNzdBOTJERDJCIiB4bXBNTTpEb2N1bWVudElEPSJ4bXAuZGlkOkEwRUFFQ0ZFOTJBNDExRTRCMTE3RDUzNzdBOTJERDJCIiB4bXBNTTpPcmlnaW5hbERvY3VtZW50SUQ9InhtcC5kaWQ6MDE4MDExNzQwNzIwNjgxMTkxMDlFMzlDMEE3QjEzNkIiPiA8eG1wTU06SGlzdG9yeT4gPHJkZjpTZXE+IDxyZGY6bGkgc3RFdnQ6YWN0aW9uPSJjcmVhdGVkIiBzdEV2dDppbnN0YW5jZUlEPSJ4bXAuaWlkOjAxODAxMTc0MDcyMDY4MTE5MTA5RTM5QzBBN0IxMzZCIiBzdEV2dDp3aGVuPSIyMDEzLTA0LTMwVDEyOjAzOjUzLTA0OjAwIiBzdEV2dDpzb2Z0d2FyZUFnZW50PSJBZG9iZSBQaG90b3Nob3AgQ1M1IE1hY2ludG9zaCIvPiA8cmRmOmxpIHN0RXZ0OmFjdGlvbj0ic2F2ZWQiIHN0RXZ0Omluc3RhbmNlSUQ9InhtcC5paWQ6MDI4MDExNzQwNzIwNjgxMTkxMDlFMzlDMEE3QjEzNkIiIHN0RXZ0OndoZW49IjIwMTMtMDQtMzBUMTI6MDQ6MjItMDQ6MDAiIHN0RXZ0OnNvZnR3YXJlQWdlbnQ9IkFkb2JlIFBob3Rvc2hvcCBDUzUgTWFjaW50b3NoIiBzdEV2dDpjaGFuZ2VkPSIvIi8+IDxyZGY6bGkgc3RFdnQ6YWN0aW9uPSJzYXZlZCIgc3RFdnQ6aW5zdGFuY2VJRD0ieG1wLmlpZDozZjEzNGEzYi1kODRhLTQ5ZDUtYWI5Ny1jZDkyNGU5ODM3NWYiIHN0RXZ0OndoZW49IjIwMTUtMDEtMTJUMTI6MjQ6NTUtMDU6MDAiIHN0RXZ0OnNvZnR3YXJlQWdlbnQ9IkFkb2JlIFBob3Rvc2hvcCBDQyAyMDE0IChNYWNpbnRvc2gpIiBzdEV2dDpjaGFuZ2VkPSIvIi8+IDwvcmRmOlNlcT4gPC94bXBNTTpIaXN0b3J5PiA8eG1wTU06RGVyaXZlZEZyb20gc3RSZWY6aW5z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";
+
+interface GiphyApiGif {
+    id: string;
+    url?: string;
+    title?: string;
+    source?: string;
+    source_tld?: string;
+    user?: { username?: string; profile_url?: string; display_name?: string; };
+    images?: {
+        fixed_height_small?: { url?: string; mp4?: string; webp?: string; };
+        fixed_height?: { url?: string; mp4?: string; webp?: string; };
+    };
+    analytics?: {
+        onload?: { url?: string; };
+        onclick?: { url?: string; };
+        onsent?: { url?: string; };
+    };
+}
+
+async function getGiphyCustomerId(apiKey: string): Promise<string> {
+    const stored = await DataStore.get(GIPHY_CUSTOMER_ID_KEY);
+    if (typeof stored === "string" && stored && !stored.startsWith("vesper-")) return stored;
+    const params = new URLSearchParams({ api_key: apiKey });
+    const response = await fetch("https://api.giphy.com/v1/randomid?" + params.toString(), {
+        method: "GET",
+        cache: "no-store",
+        credentials: "omit"
+    });
+    if (!response.ok) throw new Error("GIPHY could not issue an anonymous customer ID (HTTP " + response.status + ").");
+    const payload = await response.json() as { data?: { random_id?: string; }; };
+    const randomId = payload.data?.random_id;
+    if (typeof randomId !== "string" || !randomId) throw new Error("GIPHY returned an invalid anonymous customer ID.");
+    await DataStore.set(GIPHY_CUSTOMER_ID_KEY, randomId);
+    return randomId;
+}
+
+function GiphySearchModal({ modalProps }: { modalProps: RenderModalProps; }) {
+    const { language, giphyApiKey } = settings.use(["language", "giphyApiKey"]);
+    const [query, setQuery] = useState("");
+    const [results, setResults] = useState<GiphyApiGif[]>([]);
+    const [activeQuery, setActiveQuery] = useState("");
+    const [offset, setOffset] = useState(0);
+    const [totalCount, setTotalCount] = useState(0);
+    const [loading, setLoading] = useState(false);
+    const [loadingMore, setLoadingMore] = useState(false);
+    const [error, setError] = useState("");
+    const requestId = React.useRef(0);
+    const activeController = React.useRef<AbortController | null>(null);
+    const customerId = React.useRef("");
+    const loadedIds = React.useRef(new Set<string>());
+    React.useEffect(() => () => {
+        requestId.current++;
+        activeController.current?.abort();
+    }, []);
+
+    const trackAction = (gif: GiphyApiGif, action: "onload" | "onclick" | "onsent") => {
+        const trackingUrl = gif.analytics?.[action]?.url;
+        if (!trackingUrl || !customerId.current) return;
+        try {
+            const target = new URL(trackingUrl);
+            target.searchParams.set("customer_id", customerId.current);
+            target.searchParams.set("ts", String(Date.now()));
+            void fetch(target.toString(), { method: "GET", mode: "no-cors", cache: "no-store", credentials: "omit" }).catch(() => {});
+        } catch {
+            // Analytics must never interrupt GIF browsing or sending.
+        }
+    };
+
+    const loadPage = React.useCallback(async (searchTerm: string, pageOffset: number, replace: boolean) => {
+        const key = typeof giphyApiKey === "string" ? giphyApiKey.trim() : "";
+        if (!key) {
+            setResults([]);
+            setError("");
+            setLoading(false);
+            setLoadingMore(false);
+            return;
+        }
+        if (searchTerm.length > 50) {
+            setResults([]);
+            setError(tr(language, "GIPHY search terms must be 50 characters or fewer.", "A busca do GIPHY aceita até 50 caracteres."));
+            setLoading(false);
+            setLoadingMore(false);
+            return;
+        }
+        if (replace) activeController.current?.abort();
+        const currentRequest = replace ? ++requestId.current : requestId.current;
+        const controller = new AbortController();
+        activeController.current = controller;
+        if (replace) {
+            setLoading(true);
+            setLoadingMore(false);
+            setResults([]);
+            setOffset(0);
+            setTotalCount(0);
+            setActiveQuery(searchTerm);
+            setError("");
+            loadedIds.current.clear();
+        } else {
+            setLoadingMore(true);
+            setError("");
+        }
+
+        try {
+            const id = customerId.current || await getGiphyCustomerId(key);
+            if (currentRequest !== requestId.current) return;
+            customerId.current = id;
+            const params = new URLSearchParams({
+                api_key: key,
+                limit: String(GIPHY_PAGE_SIZE),
+                offset: String(pageOffset),
+                rating: "pg-13",
+                bundle: "messaging_non_clips",
+                lang: language === "pt" ? "pt" : "en",
+                customer_id: id
+            });
+            const searching = searchTerm.trim().length > 0;
+            if (searching) params.set("q", searchTerm);
+            const endpoint = searching ? "search" : "trending";
+            const response = await fetch("https://api.giphy.com/v1/gifs/" + endpoint + "?" + params.toString(), {
+                method: "GET",
+                cache: "no-store",
+                credentials: "omit",
+                signal: controller.signal
+            });
+            if (currentRequest !== requestId.current) return;
+            if (response.status === 429) throw new Error(tr(language, "GIPHY rate limit reached. Please try again later.", "Limite de requisições do GIPHY atingido. Tente novamente mais tarde."));
+            if (response.status === 401 || response.status === 403) throw new Error(tr(language, "GIPHY rejected this API key. Check it in Vesper settings.", "O GIPHY rejeitou esta chave. Confira-a nas configurações do Vesper."));
+            if (!response.ok) throw new Error(tr(language, "GIPHY request failed (HTTP ", "A solicitação ao GIPHY falhou (HTTP ") + response.status + ").");
+            const payload = await response.json() as {
+                data?: GiphyApiGif[];
+                pagination?: { total_count?: number; count?: number; offset?: number; };
+                meta?: { status?: number; msg?: string; };
+            };
+            if (payload.meta?.status && payload.meta.status >= 400) {
+                throw new Error(payload.meta.msg || tr(language, "GIPHY returned an API error.", "O GIPHY retornou um erro de API."));
+            }
+            const page = Array.isArray(payload.data) ? payload.data : [];
+            if (currentRequest !== requestId.current) return;
+            setResults(previous => replace ? page : previous.concat(page));
+            setTotalCount(Number(payload.pagination?.total_count) || pageOffset + page.length);
+            setOffset(pageOffset + page.length);
+            setActiveQuery(searchTerm);
+        } catch (loadError) {
+            if (controller.signal.aborted || currentRequest !== requestId.current) return;
+            const message = loadError instanceof Error ? loadError.message : tr(language, "Couldn't contact GIPHY. Check your connection.", "Não foi possível acessar o GIPHY. Confira sua conexão.");
+            setError(message);
+        } finally {
+            if (currentRequest === requestId.current) {
+                if (activeController.current === controller) activeController.current = null;
+                setLoading(false);
+                setLoadingMore(false);
+            }
+        }
+    }, [giphyApiKey, language]);
+
+    React.useEffect(() => {
+        if (!giphyApiKey || typeof giphyApiKey !== "string" || !giphyApiKey.trim()) return;
+        const timer = window.setTimeout(() => { void loadPage(query, 0, true); }, query.trim() ? 500 : 250);
+        return () => {
+            window.clearTimeout(timer);
+            activeController.current?.abort();
+        };
+    }, [query, giphyApiKey, language, loadPage]);
+
+    async function sendGiphyResult(gif: GiphyApiGif) {
+        if (!gif.url || !/^https:\/\/(?:www\.)?giphy\.com\//i.test(gif.url)) {
+            showToast({ text: tr(language, "This GIPHY result has no valid share link.", "Este resultado do GIPHY não possui um link válido."), variant: "default" });
+            return;
+        }
+        const channel = getCurrentChannel();
+        if (!channel?.id) {
+            showToast({ text: tr(language, "Couldn't find the current channel.", "Não foi possível encontrar o canal atual."), variant: "critical" });
+            return;
+        }
+        trackAction(gif, "onclick");
+        try {
+            let pendingReply: PendingReplyState | undefined;
+            try { pendingReply = PendingReplyModule?.getPendingReply?.(channel.id); } catch {}
+            const replyReference = pendingReply?.message?.id ? {
+                message_id: pendingReply.message.id,
+                channel_id: pendingReply.message.channel_id ?? channel.id,
+                guild_id: channel.guild_id || undefined
+            } : null;
+            const allowedMentions = { parse: ["users", "roles", "everyone"], replied_user: !!pendingReply?.shouldMention };
+            const body: Record<string, unknown> = { content: gif.url };
+            if (replyReference) {
+                body.message_reference = replyReference;
+                body.allowed_mentions = allowedMentions;
+            }
+            await RestAPI.post({ url: "/channels/" + channel.id + "/messages", body });
+            if (replyReference) {
+                try { FluxDispatcher.dispatch({ type: "DELETE_PENDING_REPLY", channelId: channel.id }); } catch {}
+            }
+            trackAction(gif, "onsent");
+            showToast({ text: tr(language, "GIF sent to chat.", "GIF enviado para o chat."), variant: "success" });
+            modalProps.onClose();
+        } catch (sendError) {
+            logger.error("Couldn't send GIPHY result", sendError);
+            showToast({ text: tr(language, "Couldn't send this GIF. Check the console for details.", "Não foi possível enviar este GIF. Consulte o console."), variant: "critical" });
+        }
+    }
+
+    const hasMore = offset < totalCount && results.length > 0;
+    const apiKeyReady = typeof giphyApiKey === "string" && !!giphyApiKey.trim();
+
+    return (
+        <Modal {...modalProps} title="GIPHY Search" size="lg" actions={[]}>
+            <div style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>
+                <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                        <TextInput
+                            value={query}
+                            onChange={(value: string) => {
+                                activeController.current?.abort();
+                                requestId.current++;
+                                setQuery(value);
+                                setResults([]);
+                                setError("");
+                                setOffset(0);
+                            }}
+                            placeholder={tr(language, "Search GIFs on GIPHY…", "Pesquisar GIFs no GIPHY…")}
+                        />
+                    </div>
+                    <Button size="small" variant="secondary" disabled={!apiKeyReady || loading} onClick={() => setQuery("")}>
+                        {tr(language, "Trending", "Em alta")}
+                    </Button>
+                </div>
+
+                {!apiKeyReady ? (
+                    <div style={{ padding: 18, borderRadius: 10, background: "var(--background-secondary)", display: "flex", flexDirection: "column", gap: 8 }}>
+                        <strong>{tr(language, "Connect GIPHY Search", "Conectar pesquisa GIPHY")}</strong>
+                        <span style={{ fontSize: 13, opacity: 0.8 }}>
+                            {tr(language, "Add a GIPHY API key in Plugins → GIF Folders → Settings. Each Vesper client needs its own key.", "Adicione uma chave da API do GIPHY em Plugins → GIF Folders → Configurações. Cada cliente Vesper precisa da própria chave.")}
+                        </span>
+                        <a href="https://developers.giphy.com/dashboard/" target="_blank" rel="noreferrer" style={{ color: "var(--text-link)", fontSize: 13 }}>
+                            {tr(language, "Create a GIPHY API key", "Criar uma chave da API do GIPHY")}
+                        </a>
+                    </div>
+                ) : null}
+
+                {error ? <div role="alert" style={{ color: "var(--text-danger)", fontSize: 13, padding: 8 }}>{error}</div> : null}
+                {apiKeyReady ? (
+                    <div style={{ fontSize: 12, opacity: 0.7 }}>
+                        {activeQuery.trim() ? tr(language, "Results for: ", "Resultados para: ") + activeQuery : tr(language, "Trending GIFs", "GIFs em alta")}
+                        {loading ? " · " + tr(language, "Searching…", "Buscando…") : ""}
+                    </div>
+                ) : null}
+
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 10, maxHeight: "58vh", minHeight: 180, overflowY: "auto", padding: 2 }}>
+                    {results.map(gif => {
+                        const rendition = gif.images?.fixed_height_small || gif.images?.fixed_height;
+                        const previewUrl = rendition?.mp4 || rendition?.webp || rendition?.url;
+                        const isVideo = !!rendition?.mp4;
+                        const creator = gif.user?.display_name || (gif.user?.username ? "@" + gif.user.username : "");
+                        const creatorUrl = gif.user?.profile_url && /^https:\/\/(?:www\.)?giphy\.com\//i.test(gif.user.profile_url) ? gif.user.profile_url : "";
+                        const source = gif.source_tld || "";
+                        const credit = [creator, source].filter(Boolean).join(" · ");
+                        return (
+                            <div key={gif.id} style={{ minWidth: 0, border: "1px solid var(--border-subtle)", borderRadius: 9, overflow: "hidden", background: "var(--background-secondary)", display: "flex", flexDirection: "column" }}>
+                                <div style={{ height: 132, display: "flex", alignItems: "center", justifyContent: "center", background: "var(--background-tertiary)" }}>
+                                    {previewUrl ? (isVideo ? (
+                                        <video
+                                            src={previewUrl}
+                                            autoPlay
+                                            loop
+                                            muted
+                                            playsInline
+                                            preload="metadata"
+                                            onLoadedData={() => {
+                                                if (!loadedIds.current.has(gif.id)) {
+                                                    loadedIds.current.add(gif.id);
+                                                    trackAction(gif, "onload");
+                                                }
+                                            }}
+                                            style={{ width: "100%", height: "132px", objectFit: "cover" }}
+                                        />
+                                    ) : (
+                                        <img
+                                            src={previewUrl}
+                                            alt={gif.title || "GIPHY GIF"}
+                                            loading="lazy"
+                                            onLoad={() => {
+                                                if (!loadedIds.current.has(gif.id)) {
+                                                    loadedIds.current.add(gif.id);
+                                                    trackAction(gif, "onload");
+                                                }
+                                            }}
+                                            style={{ width: "100%", height: "132px", objectFit: "cover" }}
+                                        />
+                                    )) : <span style={{ fontSize: 12, opacity: 0.65 }}>GIPHY</span>}
+                                </div>
+                                <div style={{ padding: 8, display: "flex", flexDirection: "column", gap: 6, flex: 1 }}>
+                                    <span title={gif.title || ""} style={{ fontSize: 11, opacity: 0.8, minHeight: 28, overflow: "hidden" }}>
+                                        {gif.title || tr(language, "Untitled GIF", "GIF sem título")}
+                                    </span>
+                                    {credit ? (
+                                        <span style={{ fontSize: 10, opacity: 0.65, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                            {creator ? (creatorUrl ? <a href={creatorUrl} target="_blank" rel="noreferrer">{creator}</a> : creator) : ""}
+                                            {creator && source ? " · " : ""}
+                                            {source}
+                                        </span>
+                                    ) : <span style={{ height: 12 }} />}
+                                    <Button size="small" variant="primary" onClick={() => void sendGiphyResult(gif)}>
+                                        {tr(language, "Send", "Enviar")}
+                                    </Button>
+                                </div>
+                            </div>
+                        );
+                    })}
+                </div>
+
+                {apiKeyReady && !loading && results.length === 0 && !error ? (
+                    <div style={{ textAlign: "center", padding: 24, opacity: 0.7, fontSize: 13 }}>
+                        {tr(language, "No GIFs found. Try another search.", "Nenhum GIF encontrado. Tente outra busca.")}
+                    </div>
+                ) : null}
+                {hasMore ? (
+                    <div style={{ display: "flex", justifyContent: "center" }}>
+                        <Button variant="secondary" disabled={loadingMore || loading} onClick={() => void loadPage(activeQuery, offset, false)}>
+                            {loadingMore ? tr(language, "Loading…", "Carregando…") : tr(language, "Load more", "Carregar mais")}
+                        </Button>
+                    </div>
+                ) : null}
+                <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", borderTop: "1px solid var(--border-subtle)", paddingTop: 8 }}>
+                    <img src={GIPHY_POWERED_BY_MARK} alt="Powered by GIPHY" style={{ width: 100, height: "auto", maxHeight: 30, objectFit: "contain" }} />
+                </div>
+            </div>
+        </Modal>
+    );
+}
+
+function openGiphySearchModal() {
+    try {
+        openModal(modalProps => <GiphySearchModal modalProps={modalProps} />);
+    } catch (error) {
+        logger.error("Couldn't open GIPHY Search", error);
+        showToast({ text: "Couldn't open GIPHY Search.", variant: "critical" });
+    }
 }
 
 // ---------- Manager modal ----------
@@ -7434,6 +7778,9 @@ function ManagerModal({ modalProps }: { modalProps: RenderModalProps; }) {
                     onChange={(v: string) => { setQuery(v); if (v.trim()) { setSelectionMode(false); setSelectedGifs(new Set()); } }}
                     placeholder={tr(language, "Search GIFs by name…", "Buscar GIFs pelo nome…")}
                 />
+                <Button size="small" variant="secondary" onClick={openGiphySearchModal}>
+                    GIPHY Search
+                </Button>
                 {isSearching && (
                     <div className="vc-gif-folders-search-clear" role="button" onClick={() => setQuery("")}>✕</div>
                 )}

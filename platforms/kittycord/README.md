@@ -18,6 +18,9 @@ The native package includes:
 - Folder management, drag-and-drop reordering, search, multi-selection, duplicate detection, and bulk operations.
 - Media import/export, Discord GIF favorites import, JSON backup/restore, compression, and local media caching.
 - Existing library and cache compatibility with the previous Kittycord custom-plugin port.
+- Integrated GIPHY search with trending GIFs, keyword search, previews, and direct chat sending. GIPHY results are not saved to the Vesper library.
+
+See the [GIPHY Search setup and usage guide](../../docs/GIPHY-SEARCH.md).
 
 The GitHub Actions workflow is [build-kittycord.yml](../../.github/workflows/build-kittycord.yml). It checks out Kittycord at a pinned source revision, injects the native plugin source, type-checks and lints it, builds a standalone package, and creates a Windows x64 installer ZIP.
 

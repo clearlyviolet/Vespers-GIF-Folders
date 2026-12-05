@@ -39,7 +39,7 @@ const file = process.env.VESPER_KITTYCORD_ASAR;
 const entries = asar.listPackage(file);
 const pkg = JSON.parse(asar.extractFile(file, "package.json").toString("utf8"));
 const renderer = asar.extractFile(file, "renderer.js").toString("utf8");
-const markers = ["VesperGifFoldersKittycord", "GifFolders_data_v3", "ChatInputButtonAPI"];
+const markers = ["VesperGifFoldersKittycord", "GifFolders_data_v3", "ChatInputButtonAPI", "GIPHY Search", "api.giphy.com", "randomid", "Powered by GIPHY"];
 const missing = markers.filter(marker => !renderer.includes(marker));
 if (pkg.main !== "patcher.js") throw new Error("Standalone package entry point is not patcher.js.");
 if (missing.length) throw new Error("Compiled renderer is missing Vesper markers: " + missing.join(", "));
@@ -86,6 +86,7 @@ Copy-Item -LiteralPath (Join-Path $packagingRoot "Remove-VesperKittycordPayload.
 Copy-Item -LiteralPath $pluginReadme -Destination (Join-Path $docsRoot "NATIVE-PLUGIN.md")
 Copy-Item -LiteralPath (Join-Path $PluginRoot "docs\INSTALL-KITTYCORD-PT-BR.md") -Destination (Join-Path $docsRoot "INSTALL-KITTYCORD-PT-BR.md")
 Copy-Item -LiteralPath (Join-Path $PluginRoot "docs\INSTALL-KITTYCORD-EN.md") -Destination (Join-Path $docsRoot "INSTALL-KITTYCORD-EN.md")
+Copy-Item -LiteralPath (Join-Path $PluginRoot "docs\GIPHY-SEARCH.md") -Destination (Join-Path $docsRoot "GIPHY-SEARCH.md")
 Copy-Item -LiteralPath (Join-Path $PluginRoot "platforms\kittycord\README-PT-BR.md") -Destination (Join-Path $docsRoot "LEGACY-CUSTOM-PLUGIN-PT-BR.md")
 Copy-Item -LiteralPath (Join-Path $PluginRoot "LICENSE") -Destination (Join-Path $packageRoot "LICENSE")
 Copy-Item -LiteralPath $pluginLicense -Destination (Join-Path $licensesRoot "Vesper-Kittycord-Plugin-LICENSE.txt")

@@ -18,6 +18,9 @@ O pacote nativo inclui:
 - Gerenciamento de pastas, reordenação por arraste, pesquisa, seleção múltipla, detecção de duplicados e operações em lote.
 - Importação/exportação de mídias, importação dos favoritos de GIF do Discord, backup/restauração JSON, compressão e cache local.
 - Compatibilidade com a biblioteca e o cache da versão anterior do port personalizado para Kittycord.
+- Pesquisa integrada do GIPHY com GIFs em alta, pesquisa por texto, prévias e envio direto ao chat. Os resultados do GIPHY não são salvos na biblioteca do Vesper.
+
+Consulte o [guia de configuração e uso da pesquisa GIPHY](../../docs/GIPHY-SEARCH.md).
 
 O workflow do GitHub Actions é [build-kittycord.yml](../../.github/workflows/build-kittycord.yml). Ele baixa uma revisão fixa do código-fonte do Kittycord, adiciona o plugin nativo, executa verificação de tipos e lint, compila um pacote standalone e cria um ZIP instalável para Windows x64.
 

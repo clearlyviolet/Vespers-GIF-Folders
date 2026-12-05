@@ -46,6 +46,9 @@ Feature availability varies by client. The native Kittycord edition integrates V
 - Keyboard shortcut to open or close the manager (Alt+G by default).
 - Adjustable grid layout, preview behavior, and interface options.
 - Find duplicate entries using URL, exact-file, and visual-frame comparisons where the runtime supports image decoding.
+- Search GIPHY for trending or keyword-based GIFs, preview results, and send them directly to chat. Search results are not added to the Vesper library.
+
+See the [GIPHY Search setup and usage guide](docs/GIPHY-SEARCH.md).
 
 **Backup and restore:** `Backup JSON` creates one portable `.giffolders.json` file for the whole library. The importer restores embedded media up to the 20 MB per-file limit; larger or unavailable items depend on their original links. `Export files` writes media as regular files while preserving folders; use `Import exported folder` to restore that folder structure.
 
@@ -127,6 +130,9 @@ A disponibilidade das funções varia conforme o cliente. A edição nativa do K
 - Atalho de teclado para abrir ou fechar o gerenciador (Alt+G por padrão).
 - Ajuste a grade, o comportamento das prévias e outras opções da interface.
 - Encontre itens duplicados por URL, comparação exata de arquivos e comparação visual de quadros, quando o ambiente oferecer suporte à decodificação de imagens.
+- Pesquise GIFs em alta ou por palavras-chave no GIPHY, visualize prévias e envie os resultados diretamente ao chat. Os resultados não são adicionados à biblioteca do Vesper.
+
+Consulte o [guia de configuração e uso da pesquisa GIPHY](docs/GIPHY-SEARCH.md).
 
 **Backup e restauração:** `Backup JSON` cria um único arquivo `.giffolders.json` portátil com a biblioteca inteira. O importador restaura mídias incorporadas de até 20 MB por arquivo; itens maiores ou indisponíveis dependem dos links originais. `Export files` salva as mídias como arquivos comuns, preservando a estrutura das pastas; use `Importar pasta exportada` para restaurar essa estrutura.
 

@@ -77,6 +77,7 @@ New-Item -ItemType Directory -Path $docsTarget -Force | Out-Null
 New-Item -ItemType Directory -Path $licensesTarget -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $PluginRoot "docs\INSTALL-PT-BR.md") -Destination (Join-Path $docsTarget "INSTALL-PT-BR.md")
 Copy-Item -LiteralPath (Join-Path $PluginRoot "docs\INSTALL-EN.md") -Destination (Join-Path $docsTarget "INSTALL-EN.md")
+Copy-Item -LiteralPath (Join-Path $PluginRoot "docs\GIPHY-SEARCH.md") -Destination (Join-Path $docsTarget "GIPHY-SEARCH.md")
 Copy-Item -LiteralPath (Join-Path $PluginRoot "LICENSE") -Destination (Join-Path $packageRoot "LICENSE")
 Copy-Item -LiteralPath (Join-Path $EquicordRoot "LICENSE") -Destination (Join-Path $licensesTarget "Equicord-LICENSE.txt")
 Invoke-WebRequest -UseBasicParsing -Uri "https://raw.githubusercontent.com/Equicord/Equilotl/$($equilotlRelease.tag_name)/LICENSE" -OutFile (Join-Path $licensesTarget "Equilotl-LICENSE.txt")
