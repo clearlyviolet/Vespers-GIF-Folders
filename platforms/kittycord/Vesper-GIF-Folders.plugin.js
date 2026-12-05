@@ -52,6 +52,7 @@ const GRID_DEFAULT_MAX_HEIGHT_PX = 420;
 const GRID_MIN_MAX_HEIGHT_PX = 170;
 const LOCAL_SRC_PREFIX = "gif-folders-local://";
 const EMPTY_PREVIEW_SRC = "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=";
+const UserSettingsProtoStore = Kittycord.Webpack.findByPropsLazy("updateAsync", "getCurrentValue");
 const DEFAULT_FOLDERS = ["Favorites 1", "Favorites 2"];
 const DEFAULT_SETTINGS = Object.freeze({
     language: "en",
@@ -104,6 +105,14 @@ let managerClose = null;
 let managerRefresh = null;
 let keyListener = null;
 const activeDownloadUrls = new Set();
+const RESTART_INTERVAL_MS = 4000;
+const MAX_DECODED_FRAMES = 300;
+const MAX_SEARCH_RESULTS = 60;
+const sharedVisibilityObservers = new WeakMap();
+const brokenTileRetries = new Map();
+const blobReadInFlight = new Map();
+let retryAllInProgress = false;
+const RETRY_ALL_BATCH_SIZE = 4;
 
 function makeId() {
     return Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
@@ -226,14 +235,25 @@ async function flushRefreshBatch() {
     }
 }
 
+const refreshInFlight = new Map();
+
 function refreshAttachmentUrl(url) {
     if (!isDiscordCdnUrl(url)) return Promise.resolve(null);
-    return new Promise(resolve => {
-        pendingRefreshes.push({ url, resolve });
+    const existing = refreshInFlight.get(url);
+    if (existing) return existing;
+    const promise = new Promise(resolve => {
+        pendingRefreshes.push({
+            url,
+            resolve: fresh => {
+                refreshInFlight.delete(url);
+                resolve(fresh);
+            }
+        });
         if (!refreshFlushTimer) refreshFlushTimer = setTimeout(flushRefreshBatch, REFRESH_BATCH_DELAY_MS);
     });
+    refreshInFlight.set(url, promise);
+    return promise;
 }
-
 function getFolderNames() {
     const names = Object.keys(folders);
     const seen = new Set();
@@ -506,6 +526,14 @@ async function loadCacheMetadata(force = false) {
     return cacheMetadataLoadPromise;
 }
 
+function base64ToBytes(base64) {
+    const native = Uint8Array.fromBase64;
+    if (typeof native === "function") return native.call(Uint8Array, base64);
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+    return bytes;
+}
 function parseLegacyDataUrl(dataUrl) {
     if (typeof dataUrl !== "string") return null;
     const comma = dataUrl.indexOf(",");
@@ -514,9 +542,7 @@ function parseLegacyDataUrl(dataUrl) {
     if (!match) return null;
     try {
         const encoded = dataUrl.slice(comma + 1);
-        const binary = atob(encoded);
-        const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        const bytes = base64ToBytes(encoded);
         return { blob: new Blob([bytes], { type: match[1] || "application/octet-stream" }), mimeType: match[1] || "application/octet-stream" };
     } catch {
         return null;
@@ -620,7 +646,7 @@ async function readOldCopy(source) {
 
 async function migrateLegacyEntry(key) {
     if (legacyInFlight.has(key)) return legacyInFlight.get(key);
-    const promise = (async () => {
+    const promise = legacyMigrationSlots(async () => {
         const source = pendingLegacy.get(key) || legacySources.get(key);
         if (!source) return;
         if (mediaMetaCache.has(key)) {
@@ -647,11 +673,10 @@ async function migrateLegacyEntry(key) {
             pinned: false
         };
         try {
-            await DataStore.setMany([[MEDIA_DATA_PREFIX + key, old.blob], [MEDIA_META_PREFIX + key, meta]]);
-            const check = await DataStore.get(MEDIA_DATA_PREFIX + key);
-            if (!(check instanceof Blob) || check.size !== old.blob.size) throw new Error("New cache Blob could not be verified");
+            const storedBlob = await writeCacheEntry(key, meta, old.blob);
+            if (!storedBlob) throw new Error("New cache media could not be verified.");
             mediaMetaCache.set(key, meta);
-            storeMemoryBlob(key, check);
+            storeMemoryBlob(key, storedBlob);
             pendingLegacy.delete(key);
             legacySources.delete(key);
             await DataStore.delMany(oldRecordKeys(source));
@@ -661,7 +686,7 @@ async function migrateLegacyEntry(key) {
             pendingLegacy.delete(key);
             console.warn("[Vesper GIF Folders] Legacy cache conversion paused; old data was kept:", error);
         }
-    })().finally(() => legacyInFlight.delete(key));
+    }).finally(() => legacyInFlight.delete(key));
     legacyInFlight.set(key, promise);
     return promise;
 }
@@ -696,11 +721,10 @@ async function migrateLegacyBlobObject(sourceByOldKey) {
             pinned: false
         };
         try {
-            await DataStore.setMany([[MEDIA_DATA_PREFIX + key, parsed.blob], [MEDIA_META_PREFIX + key, meta]]);
-            const check = await DataStore.get(MEDIA_DATA_PREFIX + key);
-            if (!(check instanceof Blob) || check.size !== parsed.blob.size) throw new Error("Converted Blob verification failed");
+            const storedBlob = await writeCacheEntry(key, meta, parsed.blob);
+            if (!storedBlob) throw new Error("Converted cached media could not be verified.");
             mediaMetaCache.set(key, meta);
-            storeMemoryBlob(key, check);
+            storeMemoryBlob(key, storedBlob);
             converted++;
         } catch (error) {
             allConverted = false;
@@ -766,6 +790,49 @@ function storedMeta(meta) {
     return output;
 }
 
+let storeFilesAsBuffers = false;
+
+function toCachedBlob(value, mimeType = "application/octet-stream") {
+    if (value instanceof Blob) return value.type ? value : new Blob([value], { type: mimeType });
+    if (value instanceof ArrayBuffer) return new Blob([value], { type: mimeType });
+    if (ArrayBuffer.isView(value)) return new Blob([value], { type: mimeType });
+    return null;
+}
+
+async function writeCacheEntry(hash, meta, blob) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+            const payload = storeFilesAsBuffers ? await blob.arrayBuffer() : blob;
+            await DataStore.setMany([
+                [MEDIA_DATA_PREFIX + hash, payload],
+                [MEDIA_META_PREFIX + hash, storedMeta(meta)]
+            ]);
+        } catch (error) {
+            if (!storeFilesAsBuffers && error && error.name === "DataCloneError") {
+                storeFilesAsBuffers = true;
+                console.info("[Vesper GIF Folders] This storage backend cannot clone Blob values; cached media will be stored as ArrayBuffers.");
+                continue;
+            }
+            console.warn("[Vesper GIF Folders] Couldn't persist cached media:", error);
+            return null;
+        }
+
+        try {
+            const savedValue = await DataStore.get(MEDIA_DATA_PREFIX + hash);
+            const savedBlob = toCachedBlob(savedValue, meta.mimeType);
+            if (savedBlob && savedBlob.size === meta.size) {
+                await savedBlob.slice(0, Math.min(16, savedBlob.size)).arrayBuffer();
+                return storeFilesAsBuffers ? blob : savedBlob;
+            }
+        } catch (error) {
+            console.warn("[Vesper GIF Folders] Cached media failed read-back verification:", error);
+            return null;
+        }
+        console.warn("[Vesper GIF Folders] Cached media did not match its expected size after writing.");
+        return null;
+    }
+    return null;
+}
 function peekMemoryBlob(hash) {
     const blob = blobCache.get(hash);
     if (!blob) return null;
@@ -806,7 +873,7 @@ function dropMemoryBlob(hash) {
     }
 }
 
-async function readCachedBlob(url) {
+async function readCachedBlobUnshared(url) {
     try {
         await loadCacheMetadata();
         const hash = hashUrl(url);
@@ -823,6 +890,12 @@ async function readCachedBlob(url) {
             if (oldSource) {
                 const legacy = await readOldCopy(oldSource);
                 if (legacy && legacy !== "error" && legacy.blob) return storeMemoryBlob(hash, legacy.blob);
+            }
+            const staleMeta = mediaMetaCache.get(hash);
+            if (staleMeta && !staleMeta.pinned) {
+                mediaMetaCache.delete(hash);
+                touchedCacheThisSession.delete(hash);
+                await DataStore.del(MEDIA_META_PREFIX + hash).catch(() => {});
             }
             return null;
         }
@@ -842,6 +915,16 @@ async function readCachedBlob(url) {
     return null;
 }
 
+function readCachedBlob(url) {
+    const hash = hashUrl(url);
+    const hot = peekMemoryBlob(hash);
+    if (hot) return Promise.resolve(hot);
+    const existing = blobReadInFlight.get(hash);
+    if (existing) return existing;
+    const promise = readCachedBlobUnshared(url).finally(() => blobReadInFlight.delete(hash));
+    blobReadInFlight.set(hash, promise);
+    return promise;
+}
 async function getMediaCacheStats() {
     await loadCacheMetadata();
     return getCacheStatsFromMemory();
@@ -960,11 +1043,33 @@ async function refreshEntryMediaUrl(oldUrl, freshUrl) {
                 item.mediaSrc = freshUrl;
                 changed = true;
             }
+            if (item.shareSrc === oldUrl) {
+                item.shareSrc = freshUrl;
+                changed = true;
+            }
         }
     }
-    if (changed) await persist();
+    if (changed) {
+        await persist();
+        if (managerRefresh) managerRefresh();
+    }
 }
-
+function createLimiter(max) {
+    let active = 0;
+    const waiting = [];
+    return async function run(fn) {
+        if (active >= max) await new Promise(resolve => waiting.push(resolve));
+        active++;
+        try {
+            return await fn();
+        } finally {
+            active--;
+            waiting.shift()?.();
+        }
+    };
+}
+const cacheDownloadSlots = createLimiter(4);
+const legacyMigrationSlots = createLimiter(3);
 async function cacheMedia(entry, bypassCircuit = false) {
     if (!settings.enableCache || isLocalSrc(entry.mediaSrc)) return false;
     if (fetchCircuitOpen && !bypassCircuit) return false;
@@ -974,7 +1079,7 @@ async function cacheMedia(entry, bypassCircuit = false) {
     const inFlight = inFlightFetches.get(hash);
     if (inFlight) return inFlight;
 
-    const promise = (async () => {
+    const promise = cacheDownloadSlots(async () => {
         let sourceUrl = entry.mediaSrc;
         try {
             let blob = null;
@@ -987,20 +1092,18 @@ async function cacheMedia(entry, bypassCircuit = false) {
             if (!blob && isDiscordCdnUrl(sourceUrl)) {
                 const fresh = await refreshAttachmentUrl(sourceUrl);
                 if (fresh) {
-                    blob = await downloadCacheBlob(fresh).catch(() => null);
-                    if (blob) {
-                        await refreshEntryMediaUrl(sourceUrl, fresh);
-                        sourceUrl = fresh;
-                    }
+                    await refreshEntryMediaUrl(sourceUrl, fresh);
+                    sourceUrl = fresh;
+                    blob = await downloadCacheBlob(sourceUrl).catch(() => null);
                 }
             }
 
             if (!blob && entry.shareSrc && entry.shareSrc !== sourceUrl && isDiscordCdnUrl(entry.shareSrc)) {
                 const fresh = await refreshAttachmentUrl(entry.shareSrc);
                 if (fresh) {
-                    blob = await downloadCacheBlob(fresh).catch(() => null);
-                    if (blob) await refreshEntryMediaUrl(entry.mediaSrc, fresh);
-                    if (blob) sourceUrl = fresh;
+                    await refreshEntryMediaUrl(entry.mediaSrc, fresh);
+                    sourceUrl = fresh;
+                    blob = await downloadCacheBlob(sourceUrl).catch(() => null);
                 }
             }
 
@@ -1019,9 +1122,10 @@ async function cacheMedia(entry, bypassCircuit = false) {
             const loopsForever = await detectLoopsForever(storedBlob, sourceUrl);
             const meta = { cachedAt: Date.now(), size: storedBlob.size, mimeType, src: sourceUrl, loopsForever, pinned: false };
             const newHash = hashUrl(sourceUrl);
-            await DataStore.setMany([[MEDIA_DATA_PREFIX + newHash, storedBlob], [MEDIA_META_PREFIX + newHash, meta]]);
+            const persistedBlob = await writeCacheEntry(newHash, meta, storedBlob);
+            if (!persistedBlob) throw new Error("Cached media could not be verified after writing.");
             mediaMetaCache.set(newHash, meta);
-            storeMemoryBlob(newHash, storedBlob);
+            storeMemoryBlob(newHash, persistedBlob);
             await applyCacheBudget();
             cacheStatsSnapshot = getCacheStatsFromMemory();
             if (managerRefresh) managerRefresh();
@@ -1036,7 +1140,8 @@ async function cacheMedia(entry, bypassCircuit = false) {
         } finally {
             inFlightFetches.delete(hash);
         }
-    })();
+
+    });
     inFlightFetches.set(hash, promise);
     return promise;
 }
@@ -1085,73 +1190,317 @@ function downloadBlob(filename, blob) {
     anchor.remove();
 }
 
+const EXPORT_BATCH_SIZE = 8;
+
 async function exportLibrary() {
-    const output = {};
+    const parts = [];
+    const folderNames = getFolderNames();
+    const timestamp = Date.now();
     let embedded = 0;
     let linkOnly = 0;
-    for (const name of getFolderNames()) {
-        output[name] = [];
-        for (const entry of folders[name] || []) {
-            const item = { name: entry.name, shareSrc: entry.shareSrc, mediaSrc: entry.mediaSrc, addedAt: entry.addedAt };
+    let processed = 0;
+
+    // Build the same version-2 JSON structure incrementally. This avoids holding
+    // a second object tree for the entire media library before JSON.stringify().
+    parts.push('{"type":"GifFoldersExport","version":2,"exportedAt":' + timestamp + ',"folders":{');
+
+    for (let folderIndex = 0; folderIndex < folderNames.length; folderIndex++) {
+        const name = folderNames[folderIndex];
+        if (folderIndex > 0) parts.push(",");
+        parts.push(JSON.stringify(name) + ":[");
+        const entries = folders[name] || [];
+
+        for (let entryIndex = 0; entryIndex < entries.length; entryIndex++) {
+            if (entryIndex > 0) parts.push(",");
+            const entry = entries[entryIndex];
+            const item = {
+                name: entry.name,
+                shareSrc: entry.shareSrc,
+                mediaSrc: entry.mediaSrc,
+                addedAt: entry.addedAt
+            };
+
             let blob = await readCachedBlob(entry.mediaSrc);
             if (!blob && !isLocalSrc(entry.mediaSrc)) {
                 await cacheMedia(entry);
                 blob = await readCachedBlob(entry.mediaSrc);
             }
-            if (blob && blob.size <= MAX_CACHE_BYTES) {
+
+            if (blob && blob.size > 0 && blob.size <= MAX_CACHE_BYTES) {
                 item.dataUrl = await blobToDataUrl(blob);
                 embedded++;
-            } else linkOnly++;
-            output[name].push(item);
-        }
-    }
-    const payload = { type: "GifFoldersExport", version: 2, exportedAt: Date.now(), folders: output };
-    const date = new Date().toISOString().slice(0, 10);
-    downloadBlob("Vespers-GIF-Folders-Backup-" + date + ".giffolders.json", new Blob([JSON.stringify(payload)], { type: "application/json" }));
-    toast("Backup created: " + embedded + " media file(s) embedded, " + linkOnly + " link-only item(s).", "success");
-}
+            } else {
+                linkOnly++;
+            }
 
-async function importBackup(file) {
-    if (file.size > MAX_IMPORT_BYTES) throw new Error("Backup exceeds the 200 MB import limit.");
-    const payload = JSON.parse(await file.text());
-    if (!payload || payload.type !== "GifFoldersExport" || !payload.folders || typeof payload.folders !== "object") {
-        throw new Error("This file is not a GIF Folders backup.");
-    }
-
-    let added = 0;
-    let embedded = 0;
-    for (const [rawName, rawEntries] of Object.entries(payload.folders)) {
-        const name = cleanFolderName(rawName);
-        if (!name || !Array.isArray(rawEntries)) continue;
-        if (!folders[name]) folders[name] = [];
-
-        for (const raw of rawEntries) {
-            const entry = normalizeEntry(raw);
-            if (!entry || folders[name].some(existing => existing.shareSrc === entry.shareSrc)) continue;
-            folders[name].push(entry);
-            added++;
-            if (typeof raw.dataUrl === "string" && raw.dataUrl.startsWith("data:")) {
-                try {
-                    const blob = await dataUrlToBlob(raw.dataUrl);
-                    if (blob.size && blob.size <= MAX_CACHE_BYTES) {
-                        const mimeType = blob.type || "application/octet-stream";
-                        const loopsForever = await detectLoopsForever(blob, entry.mediaSrc);
-                        const meta = { cachedAt: Date.now(), size: blob.size, mimeType, src: entry.mediaSrc, pinned: true, loopsForever };
-                        await DataStore.setMany([[dataKey(entry.mediaSrc), blob], [metaKey(entry.mediaSrc), meta]]);
-                        mediaMetaCache.set(hashUrl(entry.mediaSrc), meta);
-                        embedded++;
-                    }
-                } catch (error) {
-                    console.warn("[Vesper GIF Folders] Couldn't restore embedded media:", error);
-                }
+            parts.push(JSON.stringify(item));
+            if (++processed % EXPORT_BATCH_SIZE === 0) {
+                await new Promise(resolve => setTimeout(resolve, 0));
             }
         }
+        parts.push("]");
     }
-    await persist();
-    toast("Imported " + added + " item(s); restored " + embedded + " embedded media file(s).", "success");
-    if (managerRefresh) managerRefresh();
-}
 
+    parts.push("}}");
+    const date = new Date().toISOString().slice(0, 10);
+    const backup = new Blob(parts, { type: "application/json" });
+    downloadBlob("Vespers-GIF-Folders-Backup-" + date + ".giffolders.json", backup);
+    toast("Backup created: " + embedded + " media file(s) embedded, " + linkOnly + " link-only item(s).", "success");
+}
+class JsonFileStreamReader {
+    constructor(stream) {
+        this.reader = stream.getReader();
+        this.decoder = new TextDecoder();
+        this.buffer = "";
+        this.offset = 0;
+        this.finished = false;
+    }
+
+    async fill() {
+        while (this.offset >= this.buffer.length && !this.finished) {
+            const result = await this.reader.read();
+            this.buffer = this.decoder.decode(result.value, { stream: !result.done });
+            this.offset = 0;
+            this.finished = result.done;
+        }
+        return this.offset < this.buffer.length;
+    }
+
+    async skipWhitespace() {
+        while (await this.fill()) {
+            if (!/\s/.test(this.buffer[this.offset])) return;
+            this.offset++;
+        }
+    }
+
+    async peek() {
+        await this.skipWhitespace();
+        return await this.fill() ? this.buffer[this.offset] : "";
+    }
+
+    async expect(expected) {
+        const actual = await this.peek();
+        if (actual !== expected) throw new Error("Expected " + expected + " but found " + (actual || "end of file"));
+        this.offset++;
+    }
+
+    async readValueRaw() {
+        await this.skipWhitespace();
+        if (!(await this.fill())) throw new Error("Unexpected end of JSON file");
+        const first = this.buffer[this.offset];
+        if (first === '"') return this.readStringRaw();
+        if (first === "{" || first === "[") return this.readCompositeRaw();
+        return this.readPrimitiveRaw();
+    }
+
+    async readStringRaw() {
+        const parts = ['"'];
+        this.offset++;
+        let escaped = false;
+        while (await this.fill()) {
+            const start = this.offset;
+            let index = start;
+            while (index < this.buffer.length) {
+                const char = this.buffer[index];
+                if (escaped) escaped = false;
+                else if (char === "\\") escaped = true;
+                else if (char === '"') {
+                    parts.push(this.buffer.slice(start, index + 1));
+                    this.offset = index + 1;
+                    return parts.join("");
+                }
+                index++;
+            }
+            parts.push(this.buffer.slice(start));
+            this.offset = this.buffer.length;
+        }
+        throw new Error("Unterminated JSON string");
+    }
+
+    async readCompositeRaw() {
+        const parts = [];
+        const stack = [];
+        let inString = false;
+        let escaped = false;
+        while (await this.fill()) {
+            const start = this.offset;
+            let index = start;
+            while (index < this.buffer.length) {
+                const char = this.buffer[index];
+                if (inString) {
+                    if (escaped) escaped = false;
+                    else if (char === "\\") escaped = true;
+                    else if (char === '"') inString = false;
+                } else if (char === '"') {
+                    inString = true;
+                } else if (char === "{") {
+                    stack.push("}");
+                } else if (char === "[") {
+                    stack.push("]");
+                } else if (char === "}" || char === "]") {
+                    if (stack.pop() !== char) throw new Error("Mismatched JSON brackets");
+                    if (stack.length === 0) {
+                        parts.push(this.buffer.slice(start, index + 1));
+                        this.offset = index + 1;
+                        return parts.join("");
+                    }
+                }
+                index++;
+            }
+            parts.push(this.buffer.slice(start));
+            this.offset = this.buffer.length;
+        }
+        throw new Error("Unterminated JSON object or array");
+    }
+
+    async readPrimitiveRaw() {
+        const parts = [];
+        while (await this.fill()) {
+            const start = this.offset;
+            let index = start;
+            while (index < this.buffer.length) {
+                const char = this.buffer[index];
+                if (char === "," || char === "]" || char === "}" || char === " " || char === "\t" || char === "\r" || char === "\n") break;
+                index++;
+            }
+            if (index < this.buffer.length) {
+                parts.push(this.buffer.slice(start, index));
+                this.offset = index;
+                return parts.join("");
+            }
+            parts.push(this.buffer.slice(start));
+            this.offset = this.buffer.length;
+        }
+        return parts.join("");
+    }
+
+    async cancel() {
+        try { await this.reader.cancel(); } catch { /* already completed or errored */ }
+    }
+}
+async function importBackup(file) {
+    if (file.size > MAX_IMPORT_BYTES) throw new Error("Backup exceeds the 200 MB import limit.");
+    if (!file || typeof file.stream !== "function") throw new Error("This client cannot stream the selected backup file.");
+
+    const reader = new JsonFileStreamReader(file.stream());
+    let added = 0;
+    let embedded = 0;
+    let touchedFolders = 0;
+    let foundFolders = false;
+    let foundType = false;
+    let typeValue = "";
+
+    try {
+        await reader.expect("{");
+        let firstProperty = true;
+        while (await reader.peek() !== "}") {
+            if (!firstProperty) await reader.expect(",");
+            firstProperty = false;
+            const property = JSON.parse(await reader.readValueRaw());
+            if (typeof property !== "string") throw new Error("Invalid backup property name");
+            await reader.expect(":");
+
+            if (property === "type") {
+                if (foundType) throw new Error("Duplicate backup type property");
+                foundType = true;
+                typeValue = JSON.parse(await reader.readValueRaw());
+                continue;
+            }
+
+            if (property !== "folders") {
+                await reader.readValueRaw();
+                continue;
+            }
+            if (foundFolders) throw new Error("Duplicate folders property");
+            foundFolders = true;
+
+            await reader.expect("{");
+            let firstFolder = true;
+            while (await reader.peek() !== "}") {
+                if (!firstFolder) await reader.expect(",");
+                firstFolder = false;
+                const rawName = JSON.parse(await reader.readValueRaw());
+                if (typeof rawName !== "string") throw new Error("Invalid folder name");
+                await reader.expect(":");
+
+                if (await reader.peek() !== "[") {
+                    await reader.readValueRaw();
+                    continue;
+                }
+
+                await reader.expect("[");
+                const name = cleanFolderName(rawName);
+                if (name && !folders[name]) folders[name] = [];
+                if (name) touchedFolders++;
+
+                let firstEntry = true;
+                while (await reader.peek() !== "]") {
+                    if (!firstEntry) await reader.expect(",");
+                    firstEntry = false;
+
+                    const raw = JSON.parse(await reader.readValueRaw());
+                    if (!name || !raw || typeof raw !== "object") continue;
+
+                    const entry = normalizeEntry(raw);
+                    if (!entry || folders[name].some(existing => existing.shareSrc === entry.shareSrc)) continue;
+
+                    folders[name].push(entry);
+                    added++;
+
+                    if (typeof raw.dataUrl === "string" && raw.dataUrl.startsWith("data:")) {
+                        try {
+                            const parsed = parseLegacyDataUrl(raw.dataUrl);
+                            if (parsed && parsed.blob.size && parsed.blob.size <= MAX_CACHE_BYTES) {
+                                const hash = hashUrl(entry.mediaSrc);
+                                if (!mediaMetaCache.has(hash)) {
+                                    const mimeType = parsed.mimeType || parsed.blob.type || "application/octet-stream";
+                                    const loopsForever = await detectLoopsForever(parsed.blob, entry.mediaSrc);
+                                    const meta = {
+                                        cachedAt: Date.now(),
+                                        size: parsed.blob.size,
+                                        mimeType,
+                                        src: entry.mediaSrc,
+                                        loopsForever,
+                                        pinned: true
+                                    };
+                                    const storedBlob = await writeCacheEntry(hash, meta, parsed.blob);
+                                    if (storedBlob) {
+                                        mediaMetaCache.set(hash, meta);
+                                        storeMemoryBlob(hash, storedBlob);
+                                        embedded++;
+                                    }
+                                }
+                            }
+                        } catch (error) {
+                            console.warn("[Vesper GIF Folders] Couldn't restore embedded media:", error);
+                        }
+                    }
+
+                    if (added % 8 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+                }
+                await reader.expect("]");
+            }
+            await reader.expect("}");
+        }
+        await reader.expect("}");
+        if (await reader.peek() !== "") throw new Error("Unexpected content after JSON export");
+        if (!foundFolders || !foundType || typeValue !== "GifFoldersExport") {
+            throw new Error("This file is not a GIF Folders backup.");
+        }
+
+        await persist();
+        await applyCacheBudget();
+        cacheStatsSnapshot = getCacheStatsFromMemory();
+        toast("Imported " + added + " item(s); restored " + embedded + " embedded media file(s).", "success");
+        if (managerRefresh) managerRefresh();
+    } catch (error) {
+        console.error("[Vesper GIF Folders] Backup import failed:", error);
+        if (added > 0 || touchedFolders > 0) await persist();
+        throw error;
+    } finally {
+        await reader.cancel();
+    }
+}
 async function saveMediaToFolder(folder, candidate) {
     if (!ready) return toast(tr("GIF Folders is still loading.", "GIF Folders ainda está carregando."), "warning");
     if (!folders[folder]) folders[folder] = [];
@@ -1408,6 +1757,26 @@ async function findDuplicateIds(folder) {
     return duplicates;
 }
 
+function getImportedMediaMimeType(fileName, bytes) {
+    const ext = /\.([a-z0-9]+)$/i.exec(fileName)?.[1]?.toLowerCase();
+    if (!ext || !bytes || bytes.length < 4) return null;
+    const ascii = (start, length) => String.fromCharCode(...bytes.subarray(start, start + length));
+    const has = (...values) => values.every((value, index) => bytes[index] === value);
+    switch (ext) {
+        case "gif": return ascii(0, 6) === "GIF87a" || ascii(0, 6) === "GIF89a" ? "image/gif" : null;
+        case "webp": return bytes.length >= 12 && ascii(0, 4) === "RIFF" && ascii(8, 4) === "WEBP" ? "image/webp" : null;
+        case "png": return bytes.length >= 8 && has(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a) ? "image/png" : null;
+        case "jpg":
+        case "jpeg": return has(0xff, 0xd8, 0xff) ? "image/jpeg" : null;
+        case "mp4": return bytes.length >= 12 && ascii(4, 4) === "ftyp" ? "video/mp4" : null;
+        case "m4v": return bytes.length >= 12 && ascii(4, 4) === "ftyp" ? "video/x-m4v" : null;
+        case "mov": return bytes.length >= 12 && ascii(4, 4) === "ftyp" ? "video/quicktime" : null;
+        case "webm": return has(0x1a, 0x45, 0xdf, 0xa3) ? "video/webm" : null;
+        case "mkv": return has(0x1a, 0x45, 0xdf, 0xa3) ? "video/x-matroska" : null;
+        case "avi": return bytes.length >= 12 && ascii(0, 4) === "RIFF" && ascii(8, 4) === "AVI " ? "video/x-msvideo" : null;
+        default: return null;
+    }
+}
 const MEDIA_EXT_RE = /\.(gif|webp|png|jpe?g|mp4|webm|mov|m4v|avi|mkv)$/i;
 
 async function importMediaFiles(files, folderNameOrResolver) {
@@ -1423,11 +1792,17 @@ async function importMediaFiles(files, folderNameOrResolver) {
         if (duplicateName) { skipped++; continue; }
         const id = makeId();
         const localSrc = LOCAL_SRC_PREFIX + id;
-        const blob = file.type ? file : new Blob([file], { type: "application/octet-stream" });
-        const mimeType = blob.type || "application/octet-stream";
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const detectedMimeType = getImportedMediaMimeType(file.name, bytes);
+        if (!detectedMimeType) { skipped++; continue; }
+        const blob = new Blob([bytes], { type: detectedMimeType });
+        const mimeType = detectedMimeType;
         const meta = { cachedAt: Date.now(), size: blob.size, mimeType, src: localSrc, pinned: true, loopsForever: await detectLoopsForever(blob, localSrc) };
-        await DataStore.setMany([[dataKey(localSrc), blob], [metaKey(localSrc), meta]]);
-        mediaMetaCache.set(hashUrl(localSrc), meta);
+        const key = hashUrl(localSrc);
+        const storedBlob = await writeCacheEntry(key, meta, blob);
+        if (!storedBlob) { skipped++; continue; }
+        mediaMetaCache.set(key, meta);
+        storeMemoryBlob(key, storedBlob);
         folders[folder].push({
             id, shareSrc: localSrc, mediaSrc: localSrc,
             name: String(file.name).slice(0, 100), addedAt: Date.now(),
@@ -1446,123 +1821,295 @@ async function exportFolderToJson(folderName) {
     const name = folderName;
     const entries = folders[name] || [];
     if (!entries.length) return toast(tr("This folder is empty.", "Esta pasta está vazia."), "default");
-    const items = [];
+
+    const parts = [];
     let embedded = 0;
     let linkOnly = 0;
-    for (const entry of entries) {
+    parts.push('{"type":"GifFoldersExport","version":2,"exportedAt":' + Date.now() + ',"folders":{' + JSON.stringify(name) + ":[");
+
+    for (let index = 0; index < entries.length; index++) {
+        if (index > 0) parts.push(",");
+        const entry = entries[index];
         const item = { name: entry.name, shareSrc: entry.shareSrc, mediaSrc: entry.mediaSrc, addedAt: entry.addedAt };
         let blob = await readCachedBlob(entry.mediaSrc);
         if (!blob && !isLocalSrc(entry.mediaSrc) && settings.enableCache) {
             await cacheMedia(entry);
             blob = await readCachedBlob(entry.mediaSrc);
         }
-        if (blob && blob.size <= MAX_CACHE_BYTES) {
+        if (blob && blob.size > 0 && blob.size <= MAX_CACHE_BYTES) {
             item.dataUrl = await blobToDataUrl(blob);
             embedded++;
-        } else linkOnly++;
-        items.push(item);
+        } else {
+            linkOnly++;
+        }
+        parts.push(JSON.stringify(item));
+        if ((index + 1) % EXPORT_BATCH_SIZE === 0) await new Promise(resolve => setTimeout(resolve, 0));
     }
-    const payload = { type: "GifFoldersExport", version: 2, exportedAt: Date.now(), folders: { [name]: items } };
+
+    parts.push("]}}");
     const date = new Date().toISOString().slice(0, 10);
-    downloadBlob("Vespers-GIF-Folders-" + name.replace(/[^a-z0-9_-]/gi, "_") + "-" + date + ".giffolders.json", new Blob([JSON.stringify(payload)], { type: "application/json" }));
+    const backup = new Blob(parts, { type: "application/json" });
+    downloadBlob("Vespers-GIF-Folders-" + name.replace(/[^a-z0-9_-]/gi, "_") + "-" + date + ".giffolders.json", backup);
     toast(tr("Folder export created: ", "Exportação da pasta criada: ") + embedded + "/" + entries.length + tr(" media embedded.", " mídias incorporadas.") + (linkOnly ? " " + linkOnly + tr(" link-only.", " somente com link.") : ""), "success");
 }
+function sanitizeExportName(name) {
+    let cleaned = String(name || "").replace(/[<>:"/\\|?*\x00-\x1f]/g, "_").trim()
+        .replace(/[. ]+$/, "")
+        .slice(0, 200);
+    if (!cleaned || /^\.+$/.test(cleaned)) return "unnamed";
+    if (/^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i.test(cleaned)) cleaned = "_" + cleaned;
+    return cleaned;
+}
 
+function dedupeExportName(name, used) {
+    if (!used.has(name.toLowerCase())) return name;
+    const dotIndex = name.lastIndexOf(".");
+    const base = dotIndex > 0 ? name.slice(0, dotIndex) : name;
+    const extension = dotIndex > 0 ? name.slice(dotIndex) : "";
+    let index = 2;
+    let candidate = base + " (" + index + ")" + extension;
+    while (used.has(candidate.toLowerCase())) {
+        index++;
+        candidate = base + " (" + index + ")" + extension;
+    }
+    return candidate;
+}
 async function exportAllMedia() {
-    const entries = getFolderNames().flatMap(folder => (folders[folder] || []).map(entry => ({ folder, entry })));
+    const folderNames = getFolderNames();
+    const entries = folderNames.flatMap(folder => (folders[folder] || []).map(entry => ({ folder, entry })));
     if (!entries.length) return toast(tr("No media saved yet.", "Nenhuma mídia salva ainda."), "default");
+
     let directory = null;
     if (typeof window.showDirectoryPicker === "function") {
         try { directory = await window.showDirectoryPicker({ mode: "readwrite" }); }
         catch (error) { if (error && error.name === "AbortError") return; }
     }
+
+    const usedFolderNames = new Set();
+    const directoryNameFor = {};
+    const usedFileNamesPerFolder = new Map();
+    for (const folder of folderNames) {
+        const safeFolder = dedupeExportName(sanitizeExportName(folder), usedFolderNames);
+        directoryNameFor[folder] = safeFolder;
+        usedFolderNames.add(safeFolder.toLowerCase());
+        usedFileNamesPerFolder.set(folder, new Set());
+    }
+
     let written = 0;
     let skipped = 0;
+    let processed = 0;
     for (const { folder, entry } of entries) {
-        let blob = await readCachedBlob(entry.mediaSrc);
-        if (!blob && !isLocalSrc(entry.mediaSrc)) {
-            await cacheMedia(entry);
-            blob = await readCachedBlob(entry.mediaSrc);
-        }
-        if (!blob) { skipped++; continue; }
-        const filename = (entry.name || defaultNameFromUrl(entry.mediaSrc) || "media").replace(/[<>:"/\\|?*\x00-\x1f]/g, "_");
         try {
+            let blob = await readCachedBlob(entry.mediaSrc);
+            if (!blob && !isLocalSrc(entry.mediaSrc)) {
+                await cacheMedia(entry);
+                blob = await readCachedBlob(entry.mediaSrc);
+            }
+            if (!blob) { skipped++; continue; }
+
+            const rawName = entry.name || defaultNameFromUrl(entry.mediaSrc) || "media";
+            const safeName = sanitizeExportName(rawName);
+            const usedNames = usedFileNamesPerFolder.get(folder);
+            const filename = dedupeExportName(safeName, usedNames);
+            usedNames.add(filename.toLowerCase());
+
             if (directory) {
-                const folderHandle = await directory.getDirectoryHandle(folder, { create: true });
+                const folderHandle = await directory.getDirectoryHandle(directoryNameFor[folder], { create: true });
                 const fileHandle = await folderHandle.getFileHandle(filename, { create: true });
                 const writable = await fileHandle.createWritable();
-                await writable.write(blob);
-                await writable.close();
+                try {
+                    await writable.write(blob);
+                    await writable.close();
+                } catch (error) {
+                    try { await writable.abort(); } catch { /* the writer may already be closed */ }
+                    throw error;
+                }
             } else {
-                downloadBlob(folder.replace(/[^a-z0-9_-]/gi, "_") + "-" + filename, blob);
+                downloadBlob(directoryNameFor[folder] + "-" + filename, blob);
                 await new Promise(resolve => setTimeout(resolve, 80));
             }
             written++;
         } catch (error) {
             skipped++;
             console.warn("[Vesper GIF Folders] Media export failed:", entry.name, error);
+        } finally {
+            if (++processed % EXPORT_BATCH_SIZE === 0) await new Promise(resolve => setTimeout(resolve, 0));
         }
     }
     toast(tr("Exported ", "Exportadas ") + written + tr(" media file(s)", " mídias") + (skipped ? " · " + skipped + tr(" skipped", " ignoradas") : ""), written ? "success" : "warning");
 }
-
 async function importDiscordFavoriteGifs(folderName) {
     if (!folderName) return toast(tr("Create a folder before importing Discord favorites.", "Crie uma pasta antes de importar favoritos do Discord."), "critical");
+
     let favorites;
+    let current = null;
     try {
-        const find = Kittycord.Webpack.findByPropsLazy;
-        const store = typeof find === "function" ? find("updateAsync", "getCurrentValue") : null;
-        const current = store && store.getCurrentValue ? store.getCurrentValue() : null;
+        // Keep the lazy module at plugin scope, matching Vencord/Equicord.
+        // Calling the method with the store as its receiver preserves store context.
+        const getCurrentValue = UserSettingsProtoStore && UserSettingsProtoStore.getCurrentValue;
+        current = typeof getCurrentValue === "function"
+            ? getCurrentValue.call(UserSettingsProtoStore)
+            : null;
         favorites = current && current.favoriteGifs && current.favoriteGifs.gifs;
+
+        console.info("[Vesper GIF Folders] Discord favorites lookup:", {
+            storeMethodFound: typeof getCurrentValue === "function",
+            currentLoaded: !!current,
+            favoriteGifsPresent: !!(current && current.favoriteGifs),
+            gifsPresent: !!favorites,
+            favoriteCount: favorites && typeof favorites === "object" ? Object.keys(favorites).length : null
+        });
     } catch (error) {
         console.warn("[Vesper GIF Folders] Couldn't read Discord favorites:", error);
     }
-    if (!favorites || typeof favorites !== "object") {
-        return toast(tr("Discord favorites aren't loaded yet. Open the GIF picker once, then try again.", "Os favoritos do Discord ainda não foram carregados. Abra o seletor de GIFs uma vez e tente novamente."), "warning");
+
+    if (!favorites || typeof favorites !== "object" || Array.isArray(favorites)) {
+        return toast(tr(
+            "Discord favorites are not available in this session yet. Open the Discord GIF picker, wait for Favorites to load, then try again.",
+            "Os favoritos do Discord ainda não estão disponíveis nesta sessão. Abra o seletor de GIFs do Discord, aguarde os Favoritos carregarem e tente novamente."
+        ), "warning");
     }
+
     let imported = 0;
-    let skipped = 0;
+    let skippedDuplicates = 0;
+    let skippedUnsupported = 0;
     const ordered = Object.entries(favorites).sort((a, b) => (Number(b[1]?.order) || 0) - (Number(a[1]?.order) || 0));
     if (!folders[folderName]) folders[folderName] = [];
+
     for (const [shareSrc, favorite] of ordered) {
         const mediaSrc = favorite && favorite.src;
-        if (typeof shareSrc !== "string" || !/^https?:\/\//i.test(shareSrc) || typeof mediaSrc !== "string" || !/^https?:\/\//i.test(mediaSrc)) {
-            skipped++;
+        if (typeof shareSrc !== "string" || !(shareSrc.toLowerCase().startsWith("http://") || shareSrc.toLowerCase().startsWith("https://"))
+            || typeof mediaSrc !== "string" || !(mediaSrc.toLowerCase().startsWith("http://") || mediaSrc.toLowerCase().startsWith("https://"))) {
+            skippedUnsupported++;
             continue;
         }
+
         if (folders[folderName].some(entry => entry.shareSrc === shareSrc || entry.mediaSrc === mediaSrc)) {
-            skipped++;
+            skippedDuplicates++;
             continue;
         }
+
         const entry = { id: makeId(), shareSrc, mediaSrc, name: defaultNameFromUrl(shareSrc), addedAt: Date.now(), contentType: "image/*" };
         folders[folderName].push(entry);
         imported++;
         void cacheMedia(entry);
     }
+
     if (imported) await persist();
+
+    const skipped = skippedDuplicates + skippedUnsupported;
+    const detail = skipped
+        ? " · " + skipped + tr(" skipped (", " ignorados (") +
+            skippedDuplicates + tr(" duplicates, ", " duplicados, ") +
+            skippedUnsupported + tr(" unsupported entries)", " registros incompatíveis)")
+        : "";
+
     toast(imported
-        ? tr("Imported ", "Importados ") + imported + tr(" Discord favorite(s)", " favorito(s) do Discord") + (skipped ? " · " + skipped + tr(" skipped", " ignorados") : "")
-        : tr("No new Discord favorites to import.", "Nenhum favorito novo do Discord para importar."),
-    imported ? "success" : "default");
+        ? tr("Imported ", "Importados ") + imported + tr(" Discord favorite(s)", " favorito(s) do Discord") + detail
+        : ordered.length === 0
+            ? tr("Discord returned no favorite GIFs.", "O Discord não retornou GIFs favoritos.")
+            : tr("No importable Discord favorites found", "Nenhum favorito do Discord pôde ser importado") + detail,
+    imported ? "success" : "warning");
+
     if (managerRefresh) managerRefresh();
 }
-
 function foldersContaining(shareSrc) {
     return getFolderNames().filter(name => (folders[name] || []).some(entry => entry.shareSrc === shareSrc));
 }
 
-async function createFolderAndSaveMedia(candidate) {
-    const raw = window.prompt(tr("New folder name", "Nome da nova pasta"));
-    const name = cleanFolderName(raw);
-    if (!name) return;
-    if (folders[name]) {
-        toast(tr("A folder with that name already exists.", "Já existe uma pasta com esse nome."), "warning");
-        return;
+function FolderNameModal({ modalProps, title, subtitle, initialValue, placeholder, submitLabel, onSubmit }) {
+    const React = getReact();
+    const [value, setValue] = React.useState(initialValue || "");
+    const [error, setError] = React.useState("");
+    const [busy, setBusy] = React.useState(false);
+
+    async function submit() {
+        if (busy) return;
+        const name = cleanFolderName(value);
+        if (!name) {
+            setError(tr("Enter a folder name.", "Digite um nome para a pasta."));
+            return;
+        }
+
+        setBusy(true);
+        setError("");
+        try {
+            const result = await onSubmit(name);
+            if (result !== false) modalProps.onClose();
+        } catch (cause) {
+            setError(cause && cause.message
+                ? cause.message
+                : tr("The folder could not be saved. Please try again.", "Não foi possível salvar a pasta. Tente novamente."));
+        } finally {
+            setBusy(false);
+        }
     }
-    folders[name] = [];
-    folderOrder = getFolderNames().concat(name);
-    await persist();
-    await saveMediaToFolder(name, candidate);
+
+    return h(Util.ModalRoot, Object.assign({}, modalProps, { size: "small" }),
+        h(Util.ModalHeader, { style: { color: TEXT_COLOR } },
+            h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%" } },
+                h("strong", null, title),
+                h(Util.ModalCloseButton, { onClick: modalProps.onClose })
+            )
+        ),
+        h(Util.ModalContent, { style: { color: TEXT_COLOR, padding: 12, display: "flex", flexDirection: "column", gap: 12 } },
+            subtitle ? h("div", { style: { fontSize: 12, opacity: 0.75 } }, subtitle) : null,
+            h("input", {
+                type: "text",
+                value,
+                placeholder: placeholder || tr("e.g. Reaction GIFs", "ex.: GIFs de reação"),
+                maxLength: 48,
+                autoFocus: true,
+                disabled: busy,
+                onChange: event => { setValue(event.target.value); if (error) setError(""); },
+                onKeyDown: event => {
+                    if (event.key === "Enter") {
+                        event.preventDefault();
+                        void submit();
+                    }
+                },
+                style: inputStyle({ width: "100%", boxSizing: "border-box" })
+            }),
+            error ? h("div", { role: "alert", style: { color: "var(--status-danger)", fontSize: 12 } }, error) : null,
+            h("div", { style: { display: "flex", justifyContent: "flex-end", gap: 8 } },
+                h("button", { style: buttonStyle(), disabled: busy, onClick: modalProps.onClose }, tr("Cancel", "Cancelar")),
+                h("button", {
+                    style: buttonStyle({ background: "var(--brand-500)", color: "white" }),
+                    disabled: busy || !String(value).trim(),
+                    onClick: () => void submit()
+                }, busy ? tr("Saving…", "Salvando…") : (submitLabel || tr("Create", "Criar")))
+            )
+        )
+    );
+}
+
+function openFolderNameModal(options) {
+    try {
+        Util.openModal(props => h(FolderNameModal, Object.assign({ modalProps: props }, options)));
+    } catch (error) {
+        console.error("[Vesper GIF Folders] Couldn't open folder name modal:", error);
+        toast(tr("Couldn't open the folder dialog. Check the console.", "Não foi possível abrir a janela da pasta. Consulte o console."), "critical");
+    }
+}
+function createFolderAndSaveMedia(candidate) {
+    openFolderNameModal({
+        title: tr("New folder", "Nova pasta"),
+        subtitle: tr("Create a folder and save this media into it.", "Crie uma pasta e salve esta mídia nela."),
+        onSubmit: async name => {
+            if (folders[name]) throw new Error(tr("A folder with that name already exists.", "Já existe uma pasta com esse nome."));
+            const previousOrder = folderOrder.slice();
+            folders[name] = [];
+            folderOrder = getFolderNames();
+            try {
+                await persist();
+                await saveMediaToFolder(name, candidate);
+            } catch (error) {
+                delete folders[name];
+                folderOrder = previousOrder;
+                throw error;
+            }
+        }
+    });
 }
 
 async function deleteSavedMediaFromFolder(folder, shareSrc) {
@@ -1704,33 +2251,6 @@ function uploadFilename(entry, blob) {
     return filename.replace(/[^a-z0-9._-]/gi, "_").slice(0, 120) || "vesper-media.bin";
 }
 
-async function fetchUploadBlob(url) {
-    if (!url) return null;
-    async function download(sourceUrl) {
-        const controller = new AbortController();
-        const timeout = setTimeout(() => controller.abort(), 15000);
-        try {
-            const response = await fetch(sourceUrl, { credentials: "omit", signal: controller.signal, referrerPolicy: "no-referrer" });
-            if (!response.ok) return null;
-            const length = Number(response.headers.get("content-length") || 0);
-            if (length > MAX_CACHE_BYTES) return null;
-            const blob = await response.blob();
-            return blob.size > 0 && blob.size <= MAX_CACHE_BYTES ? { blob, url: sourceUrl } : null;
-        } catch {
-            return null;
-        } finally {
-            clearTimeout(timeout);
-        }
-    }
-
-    let result = await download(url);
-    if (!result && isDiscordCdnUrl(url)) {
-        const refreshed = await refreshAttachmentUrl(url);
-        if (refreshed) result = await download(refreshed);
-    }
-    return result;
-}
-
 function isAnimatedSafeUpload(entry, blob, sourceUrl) {
     if (isLocalSrc(entry.shareSrc)) return true;
     if ((blob.type || "").toLowerCase() !== "image/webp") return true;
@@ -1751,20 +2271,27 @@ function isAnimatedSafeUpload(entry, blob, sourceUrl) {
 async function sendAsFreshAttachment(channelId, entry, replyReference = null, allowedMentions = null) {
     try {
         const local = isLocalSrc(entry.shareSrc);
-        const fetched = local ? null : await fetchUploadBlob(entry.shareSrc);
-        let blob = local ? await readCachedBlob(entry.mediaSrc) : (fetched && fetched.blob);
-        let sourceUrl = local ? entry.mediaSrc : (fetched && fetched.url) || entry.shareSrc;
-        if (blob && !isAnimatedSafeUpload(entry, blob, sourceUrl)) blob = null;
+        const hash = hashUrl(entry.mediaSrc);
+        // A visible tile usually already has its Blob in the hot LRU. Check that
+        // synchronously before touching IndexedDB or starting any network request.
+        let blob = peekMemoryBlob(hash);
+        if (!blob) blob = await readCachedBlob(entry.mediaSrc);
+
+        if (blob && !isAnimatedSafeUpload(entry, blob, entry.mediaSrc)) blob = null;
+
         if (!blob) {
-            const cached = await readCachedBlob(entry.mediaSrc);
-            if (cached && isAnimatedSafeUpload(entry, cached, entry.mediaSrc)) blob = cached;
+            // A cache miss must never hold the click hostage while a large GIF is
+            // downloaded. Warm the cache in the background for the next click;
+            // the current send falls back to the original URL immediately.
+            if (!local && isDiscordAttachmentUrl(entry.shareSrc) && settings.enableCache) {
+                void cacheMedia(entry, true).catch(error => {
+                    console.warn("[Vesper GIF Folders] Background cache warm-up after send miss failed:", error);
+                });
+            }
+            return false;
         }
-        if (!blob && isDiscordAttachmentUrl(entry.shareSrc)) {
-            await cacheMedia(entry, true);
-            const cached = await readCachedBlob(entry.mediaSrc);
-            if (cached && isAnimatedSafeUpload(entry, cached, entry.mediaSrc)) blob = cached;
-        }
-        if (!blob || !blob.size || blob.size > MAX_CACHE_BYTES) return false;
+
+        if (!blob.size || blob.size > MAX_CACHE_BYTES) return false;
         const filename = uploadFilename(entry, blob);
         const payload = { content: "", attachments: [{ id: "0", filename }] };
         if (replyReference) {
@@ -1777,17 +2304,17 @@ async function sendAsFreshAttachment(channelId, entry, replyReference = null, al
         await Kittycord.Webpack.Common.RestAPI.post({ url: "/channels/" + channelId + "/messages", body: formData });
         return true;
     } catch (error) {
-        console.warn("[Vesper GIF Folders] Couldn't upload media; falling back to its link:", error);
+        console.warn("[Vesper GIF Folders] Cached attachment upload failed; falling back to its link:", error);
         return false;
     }
 }
-
 async function sendEntry(entry, clickEvent, onClose) {
     const channel = Util.getCurrentChannel();
     if (!channel || !channel.id) {
         toast(tr("Couldn't find the current channel.", "Não foi possível encontrar o canal atual."), "critical");
         return;
     }
+
     const keepManagerOpen = isInstantSendClick(clickEvent);
     let pendingReply = null;
     try {
@@ -1795,6 +2322,7 @@ async function sendEntry(entry, clickEvent, onClose) {
     } catch (error) {
         console.warn("[Vesper GIF Folders] Couldn't read pending reply state; sending normally:", error);
     }
+
     const replyReference = pendingReply && pendingReply.message && pendingReply.message.id ? {
         message_id: pendingReply.message.id,
         channel_id: pendingReply.message.channel_id || channel.id
@@ -1827,22 +2355,34 @@ async function sendEntry(entry, clickEvent, onClose) {
         }
     }
 
-    try {
-        const uploaded = (isLocalSrc(entry.shareSrc) || isDiscordAttachmentUrl(entry.shareSrc))
-            ? await sendAsFreshAttachment(channel.id, entry, replyReference, allowedMentions)
-            : false;
-        if (!uploaded) await sendAsLink();
+    // Start network work immediately, but don't await it in the click handler.
+    // For remote Discord attachments, a hot cached Blob is uploaded directly.
+    // A cache miss sends the original link now and warms the cache for later.
+    // Local-only media has no usable public URL, so it still requires its Blob.
+    const sendTask = (async () => {
+        const local = isLocalSrc(entry.shareSrc);
+        const discordAttachment = isDiscordAttachmentUrl(entry.shareSrc);
+        let uploaded = false;
+
+        if (local || discordAttachment) {
+            uploaded = await sendAsFreshAttachment(channel.id, entry, replyReference, allowedMentions);
+        }
+
+        if (!uploaded) {
+            if (local) throw new Error("The local media file is missing from the cache.");
+            await sendAsLink();
+        }
+
         if (uploaded || replyReference) clearPendingReply();
-        if (!keepManagerOpen && typeof onClose === "function") onClose();
-        toast(keepManagerOpen
-            ? tr("Media sent. The folder manager remains open.", "Mídia enviada. O gerenciador continua aberto.")
-            : tr("Media sent. The reply state was preserved when applicable.", "Mídia enviada. O estado de resposta foi preservado quando aplicável."), "success");
-    } catch (error) {
+    })();
+
+    if (!keepManagerOpen && typeof onClose === "function") onClose();
+
+    void sendTask.catch(error => {
         console.error("[Vesper GIF Folders] Couldn't send media:", error);
         toast(tr("Couldn't send media to chat. Check the Kittycord console.", "Não foi possível enviar a mídia. Consulte o console do Kittycord."), "critical");
-    }
+    });
 }
-
 function isInstantSendClick(event) {
     if (!event) return false;
     switch (settings.instantSendModifier) {
@@ -3471,8 +4011,11 @@ async function makeSmallerCopy(folder, entry, fraction, onProgress, mode) {
             cachedAt: Date.now(), size: output.size, mimeType: output.type || mimeType,
             src: localSrc, pinned: true, loopsForever: output.type === "image/gif" ? getGifLoopCount(await output.arrayBuffer()) === 0 : output.type === "image/webp" ? getWebpLoopCount(await output.arrayBuffer()) === 0 : undefined
         };
-        await DataStore.setMany([[dataKey(localSrc), output], [metaKey(localSrc), meta]]);
-        mediaMetaCache.set(hashUrl(localSrc), meta);
+        const key = hashUrl(localSrc);
+        const storedBlob = await writeCacheEntry(key, meta, output);
+        if (!storedBlob) throw new Error("The smaller copy could not be verified after saving.");
+        mediaMetaCache.set(key, meta);
+        storeMemoryBlob(key, storedBlob);
         const list = folders[folder] || (folders[folder] = []);
         const index = list.findIndex(item => item.id === entry.id);
         list.splice(index < 0 ? 0 : index + 1, 0, {
@@ -3782,144 +4325,469 @@ function getRememberedGridMaxHeight(dialog) {
     return Math.max(GRID_MIN_MAX_HEIGHT_PX, Math.round(dialog.clientHeight - chrome - 28));
 }
 
-function MediaTile({ entry, folder, onSend, onRename, onRemove, onTileContextMenu, selectionMode, selected, onToggleSelect, reorderable, isDragging, isDropTarget, onPointerDown }) {
+function observeTileVisibility(root, element, onChange) {
+    if (typeof IntersectionObserver === "undefined") {
+        onChange(true);
+        return () => {};
+    }
+
+    let shared = sharedVisibilityObservers.get(root);
+    if (!shared) {
+        const callbacks = new Map();
+        const observer = new IntersectionObserver(entries => {
+            for (const entry of entries) callbacks.get(entry.target)?.(entry.isIntersecting);
+        }, { root, rootMargin: "300px" });
+        shared = { observer, callbacks };
+        sharedVisibilityObservers.set(root, shared);
+    }
+
+    shared.callbacks.set(element, onChange);
+    shared.observer.observe(element);
+    return () => {
+        shared.callbacks.delete(element);
+        shared.observer.unobserve(element);
+        if (shared.callbacks.size === 0) {
+            shared.observer.disconnect();
+            sharedVisibilityObservers.delete(root);
+        }
+    };
+}
+
+function coverCrop(sourceWidth, sourceHeight, box) {
+    if (!sourceWidth || !sourceHeight || sourceWidth <= 0 || sourceHeight <= 0 || !box?.w || !box?.h) return null;
+    const boxRatio = box.w / box.h;
+    let sourceCropWidth = sourceWidth;
+    let sourceCropHeight = sourceHeight;
+    if (sourceWidth / sourceHeight > boxRatio) sourceCropWidth = Math.max(1, Math.round(sourceHeight * boxRatio));
+    else sourceCropHeight = Math.max(1, Math.round(sourceWidth / boxRatio));
+    const sourceX = Math.floor((sourceWidth - sourceCropWidth) / 2);
+    const sourceY = Math.floor((sourceHeight - sourceCropHeight) / 2);
+    const scale = Math.min(1, box.w / sourceCropWidth);
+    return {
+        sx: sourceX, sy: sourceY, sw: sourceCropWidth, sh: sourceCropHeight,
+        rw: Math.max(1, Math.round(sourceCropWidth * scale)),
+        rh: Math.max(1, Math.round(sourceCropHeight * scale))
+    };
+}
+
+function AnimatedCanvasImage({ label, blob, mimeType, onClick, onLoad, onError, paused, style }) {
     const React = getReact();
-    const [src, setSrc] = React.useState(isLocalSrc(entry.mediaSrc) ? EMPTY_PREVIEW_SRC : entry.mediaSrc);
-    const [loaded, setLoaded] = React.useState(false);
-    const [broken, setBroken] = React.useState(false);
-    const [bustBroken, setBustBroken] = React.useState(false);
-    const [restartTick, setRestartTick] = React.useState(0);
-    const [hasStaticPreview, setHasStaticPreview] = React.useState(false);
-    const tileRef = React.useRef(null);
-    const previewRestartIntervalRef = React.useRef(null);
+    const canvasRef = React.useRef(null);
+    const callbacksRef = React.useRef({ onLoad, onError });
+    callbacksRef.current = { onLoad, onError };
+    const [targetBox, setTargetBox] = React.useState(null);
+
     React.useEffect(() => {
-        let objectUrl = null;
-        let interval = null;
-        let observer = null;
-        let cancelled = false;
-        let started = false;
-        let blobForRestart = null;
-        const setBlobSource = blob => {
-            if (cancelled || !blob) return;
-            if (objectUrl) URL.revokeObjectURL(objectUrl);
-            objectUrl = URL.createObjectURL(blob);
-            setBroken(false);
-            setSrc(objectUrl);
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        let current = null;
+        let growTimer = null;
+        const measure = () => {
+            const dpr = window.devicePixelRatio || 1;
+            const width = Math.ceil(canvas.clientWidth * dpr);
+            const height = Math.ceil(canvas.clientHeight * dpr);
+            return width > 0 && height > 0 ? { w: width, h: height } : null;
         };
-        setSrc(isLocalSrc(entry.mediaSrc) ? EMPTY_PREVIEW_SRC : entry.mediaSrc);
-        setLoaded(false);
-        setBroken(false);
-        setBustBroken(false);
-        setRestartTick(0);
-        setHasStaticPreview(false);
+        const apply = box => {
+            current = box;
+            setTargetBox(box);
+        };
+        const initial = measure();
+        if (initial) apply(initial);
 
-        const warm = async () => {
-            if (started || cancelled) return;
-            started = true;
-            let blob = await readCachedBlob(entry.mediaSrc);
-            if (!blob && settings.enableCache && !isLocalSrc(entry.mediaSrc)) {
-                await cacheMedia(entry);
-                blob = await readCachedBlob(entry.mediaSrc);
-            }
-            if (cancelled) return;
-
-            const meta = mediaMetaCache.get(hashUrl(entry.mediaSrc));
-            const mimeType = (blob && blob.type) || (meta && meta.mimeType) || entry.contentType || "";
-            const animatedImage = mimeType === "image/gif" || mimeType === "image/webp";
-            if (blob) {
-                blobForRestart = blob;
-                let displayBlob = blob;
-                if (settings.pauseGifPreviews && animatedImage) {
-                    const still = await createStaticMediaPreview(blob);
-                    if (still) {
-                        displayBlob = still;
-                        setHasStaticPreview(true);
-                    }
-                }
-                if (cancelled) return;
-                setBlobSource(displayBlob);
-                setLoaded(true);
-                if (animatedImage && !settings.pauseGifPreviews && (!meta || meta.loopsForever !== true)) {
-                    interval = setInterval(() => {
-                        if (!cancelled && blobForRestart) setBlobSource(blobForRestart);
-                    }, 4000);
-                }
+        const ResizeObserverCtor = typeof window !== "undefined" ? window.ResizeObserver : null;
+        if (!ResizeObserverCtor) return;
+        const observer = new ResizeObserverCtor(() => {
+            const box = measure();
+            if (!box) return;
+            if (!current) {
+                apply(box);
                 return;
             }
+            if (box.w <= current.w * 1.25 && box.h <= current.h * 1.25) return;
+            if (growTimer) clearTimeout(growTimer);
+            growTimer = setTimeout(() => {
+                const settled = measure();
+                if (settled && current && (settled.w > current.w * 1.25 || settled.h > current.h * 1.25)) apply(settled);
+            }, 300);
+        });
+        observer.observe(canvas);
+        return () => {
+            observer.disconnect();
+            if (growTimer) clearTimeout(growTimer);
+        };
+    }, []);
 
-            // Without local bytes, periodically change the URL to restart finite-loop
-            // CDN animations. If a signed URL rejects the cache-busting query, revert
-            // permanently to the original URL instead of leaving a broken preview.
-            const directAnimated = isDirectMediaUrl(entry.mediaSrc) && /\.(gif|webp)(?:[?#]|$)/i.test(entry.mediaSrc);
-            if (directAnimated && !settings.pauseGifPreviews && !bustBroken) {
-                interval = setInterval(() => {
-                    if (cancelled || bustBroken) return;
-                    setRestartTick(tick => {
-                        const next = tick + 1;
-                        const base = entry.mediaSrc;
-                        setSrc(base + (base.includes("?") ? "&" : "?") + "_gfr=" + next);
-                        return next;
-                    });
-                }, 4000);
-                previewRestartIntervalRef.current = interval;
-            }
+    React.useEffect(() => {
+        if (!targetBox) return;
+        let cancelled = false;
+        let timeoutId = null;
+        let decoder = null;
+        let errorReported = false;
+        const frames = [];
+        const frameDurations = [];
+        const reportError = () => {
+            if (errorReported || cancelled) return;
+            errorReported = true;
+            callbacksRef.current.onError?.();
         };
 
-        const element = tileRef.current;
-        if (element && typeof IntersectionObserver !== "undefined") {
-            observer = new IntersectionObserver(entries => {
-                if (entries.some(item => item.isIntersecting)) {
-                    observer.disconnect();
-                    void warm();
+        (async () => {
+            try {
+                const ImageDecoderCtor = typeof window !== "undefined" ? window.ImageDecoder : null;
+                if (!ImageDecoderCtor) {
+                    reportError();
+                    return;
                 }
-            }, { rootMargin: "240px" });
-            observer.observe(element);
-        } else {
-            void warm();
-        }
+                if (ImageDecoderCtor.isTypeSupported && !(await ImageDecoderCtor.isTypeSupported(mimeType))) {
+                    reportError();
+                    return;
+                }
+
+                const bytes = new Uint8Array(await blob.arrayBuffer());
+                if (cancelled) return;
+                decoder = new ImageDecoderCtor({ data: bytes, type: mimeType });
+                await decoder.tracks.ready;
+                if (cancelled) return;
+                const track = decoder.tracks.selectedTrack;
+                const frameCount = paused ? 1 : Math.min(track?.frameCount || 1, MAX_DECODED_FRAMES);
+
+                let crop;
+                for (let index = 0; index < frameCount; index++) {
+                    if (cancelled) break;
+                    const decoded = await decoder.decode({ frameIndex: index });
+                    const frame = decoded.image;
+                    try {
+                        if (cancelled) break;
+                        if (crop === undefined) {
+                            crop = coverCrop(
+                                frame.displayWidth || frame.codedWidth || frame.width,
+                                frame.displayHeight || frame.codedHeight || frame.height,
+                                targetBox
+                            );
+                        }
+
+                        let bitmap = null;
+                        if (crop) {
+                            try {
+                                bitmap = await createImageBitmap(frame, crop.sx, crop.sy, crop.sw, crop.sh, {
+                                    resizeWidth: crop.rw,
+                                    resizeHeight: crop.rh,
+                                    resizeQuality: "high"
+                                });
+                            } catch (error) {
+                                if (index !== 0) throw error;
+                                console.warn("[Vesper GIF Folders] Canvas preview couldn't crop the first frame; using its native size.", label, error);
+                                crop = null;
+                            }
+                        }
+                        bitmap ||= await createImageBitmap(frame);
+                        frames.push(bitmap);
+                        frameDurations.push(frame.duration || 0);
+                    } finally {
+                        try { frame.close(); } catch { /* already closed */ }
+                    }
+                }
+
+                try { decoder?.close(); } catch { /* already closed */ }
+                decoder = null;
+                if (cancelled || frames.length === 0) {
+                    frames.forEach(frame => { try { frame.close(); } catch { /* already closed */ } });
+                    if (!cancelled) reportError();
+                    return;
+                }
+
+                const canvas = canvasRef.current;
+                if (!canvas) {
+                    frames.forEach(frame => { try { frame.close(); } catch { /* already closed */ } });
+                    return;
+                }
+                canvas.width = frames[0].width;
+                canvas.height = frames[0].height;
+                const context = canvas.getContext("2d");
+                if (!context) {
+                    frames.forEach(frame => { try { frame.close(); } catch { /* already closed */ } });
+                    reportError();
+                    return;
+                }
+
+                callbacksRef.current.onLoad?.();
+                let frameIndex = 0;
+                const drawFrame = () => {
+                    if (cancelled) return;
+                    try {
+                        context.clearRect(0, 0, canvas.width, canvas.height);
+                        context.drawImage(frames[frameIndex], 0, 0, canvas.width, canvas.height);
+                        const rawDuration = frameDurations[frameIndex] ? frameDurations[frameIndex] / 1000 : 100;
+                        const duration = Math.max(20, Math.min(rawDuration, 1000));
+                        frameIndex = (frameIndex + 1) % frames.length;
+                        if (!paused && frames.length > 1) timeoutId = setTimeout(drawFrame, duration);
+                    } catch (error) {
+                        console.warn("[Vesper GIF Folders] Canvas frame draw failed; falling back to an image element.", label, error);
+                        reportError();
+                    }
+                };
+                drawFrame();
+            } catch (error) {
+                console.warn("[Vesper GIF Folders] Canvas decoder unavailable for this media; falling back to an image element.", label, error);
+                reportError();
+            }
+        })();
+
         return () => {
             cancelled = true;
-            if (observer) observer.disconnect();
-            if (interval) clearInterval(interval);
-            previewRestartIntervalRef.current = null;
-            if (objectUrl) URL.revokeObjectURL(objectUrl);
-            blobForRestart = null;
+            if (timeoutId) clearTimeout(timeoutId);
+            frames.forEach(frame => { try { frame.close(); } catch { /* already closed */ } });
+            try { decoder?.close(); } catch { /* already closed */ }
         };
-    }, [entry.id, entry.mediaSrc, settings.enableCache, settings.pauseGifPreviews]);
+    }, [blob, mimeType, targetBox, paused]);
 
-    const isVideo = (entry.contentType || "").startsWith("video/") || /\.(mp4|webm|mov|m4v|avi|mkv)(?:[?#]|$)/i.test(entry.mediaSrc);
-    const isAnimatedImage = /^(image\/(?:gif|webp))$/i.test(entry.contentType || "") || /\.(gif|webp)(?:[?#]|$)/i.test(entry.mediaSrc);
-    const isLocal = isLocalSrc(entry.mediaSrc);
-    const clickPreview = event => {
+    return h("canvas", { ref: canvasRef, onClick, draggable: false, style });
+}
+
+async function retryOneBrokenTile(id) {
+    try {
+        await brokenTileRetries.get(id)?.();
+    } catch {
+        // A single failed retry must not stop the other broken tiles.
+    }
+}
+
+async function retryAllOtherBrokenTiles(excludeId) {
+    if (retryAllInProgress) return;
+    const ids = Array.from(brokenTileRetries.keys()).filter(id => id !== excludeId);
+    if (!ids.length) return;
+
+    retryAllInProgress = true;
+    try {
+        for (let index = 0; index < ids.length; index += RETRY_ALL_BATCH_SIZE) {
+            const batch = ids.slice(index, index + RETRY_ALL_BATCH_SIZE);
+            await Promise.all(batch.map(retryOneBrokenTile));
+        }
+    } finally {
+        retryAllInProgress = false;
+    }
+}
+
+function MediaTile({ entry, folder, onSend, onRename, onRemove, onTileContextMenu, selectionMode, selected, onToggleSelect, reorderable, isDragging, isDropTarget, onPointerDown }) {
+    const React = getReact();
+    const [isVisible, setIsVisible] = React.useState(false);
+    const [heldBlob, setHeldBlob] = React.useState(null);
+    const [objectUrl, setObjectUrl] = React.useState(null);
+    const [hasStaticPreview, setHasStaticPreview] = React.useState(false);
+    const [broken, setBroken] = React.useState(false);
+    const [loaded, setLoaded] = React.useState(false);
+    const [restartTick, setRestartTick] = React.useState(0);
+    const [bustBroken, setBustBroken] = React.useState(false);
+    const [canvasFailed, setCanvasFailed] = React.useState(false);
+    const [refreshState, setRefreshState] = React.useState("idle");
+    const tileRef = React.useRef(null);
+
+    const mediaHash = hashUrl(entry.mediaSrc);
+    const cacheMeta = mediaMetaCache.get(mediaHash);
+    const blob = isVisible ? (heldBlob || blobCache.get(mediaHash) || null) : null;
+    const mimeType = (blob && blob.type) || (cacheMeta && cacheMeta.mimeType) || entry.contentType || "";
+    const isVideo = (mimeType || "").startsWith("video/") || /\.(mp4|webm|mov|m4v|avi|mkv)(?:[?#]|$)/i.test(entry.mediaSrc);
+    const isAnimatedImage = /^(image\/(?:gif|webp))$/i.test(mimeType) || /\.(gif|webp)(?:[?#]|$)/i.test(entry.mediaSrc);
+    const hasCachedBytes = isLocalSrc(entry.mediaSrc) || mediaMetaCache.has(mediaHash) || pendingLegacy.has(mediaHash);
+    const canUseCanvas = !!blob && !canvasFailed && !isVideo && (mimeType === "image/gif" || mimeType === "image/webp");
+    const isUnpreviewable = !hasCachedBytes && !isVideo && !isDirectMediaUrl(entry.mediaSrc);
+
+    React.useEffect(() => {
+        const element = tileRef.current;
+        const root = element && element.closest ? element.closest("[data-vesper-gif-grid]") : null;
+        if (!element || !root) {
+            setIsVisible(true);
+            return;
+        }
+        return observeTileVisibility(root, element, setIsVisible);
+    }, []);
+
+    React.useEffect(() => {
+        setHeldBlob(null);
+        setObjectUrl(null);
+        setHasStaticPreview(false);
+        setBroken(false);
+        setLoaded(false);
+        setRestartTick(0);
+        setBustBroken(false);
+        setCanvasFailed(false);
+        setRefreshState("idle");
+    }, [entry.mediaSrc]);
+
+    React.useEffect(() => {
+        if (!isVisible) {
+            setHeldBlob(null);
+            return;
+        }
+        let cancelled = false;
+        const load = async () => {
+            try {
+                const cached = await readCachedBlob(entry.mediaSrc);
+                if (cancelled) return;
+                if (cached) {
+                    setHeldBlob(cached);
+                    return;
+                }
+                if (!isLocalSrc(entry.mediaSrc) && settings.enableCache && !isUnpreviewable) {
+                    // The live URL remains visible immediately; local caching warms in the background.
+                    void cacheMedia(entry).then(async cachedNow => {
+                        if (!cachedNow || cancelled) return;
+                        const updated = await readCachedBlob(entry.mediaSrc);
+                        if (!cancelled && updated) setHeldBlob(updated);
+                    });
+                }
+            } catch (error) {
+                console.warn("[Vesper GIF Folders] Couldn't warm a visible media tile:", entry.name, error);
+            }
+        };
+        void load();
+        return () => { cancelled = true; };
+    }, [isVisible, entry.id, entry.mediaSrc, settings.enableCache, isUnpreviewable]);
+
+    React.useEffect(() => {
+        if (!isVisible || !blob || canUseCanvas) {
+            setObjectUrl(null);
+            setHasStaticPreview(false);
+            return;
+        }
+        let cancelled = false;
+        let createdUrl = null;
+        const createPreviewUrl = async () => {
+            let previewBlob = blob;
+            if (settings.pauseGifPreviews && isAnimatedImage) {
+                const still = await createStaticMediaPreview(blob);
+                if (cancelled) return;
+                if (still) {
+                    previewBlob = still;
+                    setHasStaticPreview(true);
+                }
+            }
+            if (cancelled) return;
+            createdUrl = URL.createObjectURL(previewBlob);
+            setObjectUrl(createdUrl);
+            setLoaded(true);
+        };
+        setObjectUrl(null);
+        void createPreviewUrl().catch(error => {
+            console.warn("[Vesper GIF Folders] Couldn't create a cached preview URL:", error);
+        });
+        return () => {
+            cancelled = true;
+            if (createdUrl) URL.revokeObjectURL(createdUrl);
+        };
+    }, [blob, isVisible, canUseCanvas, settings.pauseGifPreviews, isAnimatedImage, entry.mediaSrc, restartTick]);
+
+    React.useEffect(() => {
+        if (!isVisible || !isAnimatedImage || isVideo || broken || isUnpreviewable || canUseCanvas || settings.pauseGifPreviews) return;
+        const interval = setInterval(() => {
+            const meta = mediaMetaCache.get(hashUrl(entry.mediaSrc));
+            if (!meta || meta.loopsForever !== true) setRestartTick(value => value + 1);
+        }, RESTART_INTERVAL_MS);
+        return () => clearInterval(interval);
+    }, [entry.mediaSrc, isVisible, isAnimatedImage, isVideo, broken, isUnpreviewable, canUseCanvas, settings.pauseGifPreviews]);
+
+    function retry() {
+        setBroken(false);
+        setLoaded(false);
+        setBustBroken(false);
+        setCanvasFailed(false);
+        setRefreshState("idle");
+        setRestartTick(value => value + 1);
+        return cacheMedia(entry, true);
+    }
+
+    React.useEffect(() => {
+        if (!broken) return;
+        brokenTileRetries.set(entry.id, retry);
+        return () => { brokenTileRetries.delete(entry.id); };
+    }, [broken, entry.id, entry.mediaSrc]);
+
+    function clickPreview(event) {
         if (selectionMode) {
             event.preventDefault();
             event.stopPropagation();
             onToggleSelect?.(entry.id);
-        } else return onSend?.(event);
-    };
-    const previewStyle = {
-        width: "100%", height: 116, objectFit: "contain",
-        background: "var(--background-tertiary)", borderRadius: 6,
-        cursor: selectionMode ? "copy" : "pointer", opacity: selected ? 0.65 : 1
-    };
-    const handlePreviewError = () => {
-        if (!src.startsWith("blob:") && restartTick > 0 && !bustBroken) {
+            return;
+        }
+        return onSend?.(event);
+    }
+
+    function handleRetryClick() {
+        retry();
+        void retryAllOtherBrokenTiles(entry.id);
+    }
+
+    function handlePreviewError() {
+        if (!objectUrl && restartTick > 0 && !bustBroken) {
             setBustBroken(true);
-            if (previewRestartIntervalRef.current) clearInterval(previewRestartIntervalRef.current);
-            previewRestartIntervalRef.current = null;
             setLoaded(false);
-            setSrc(entry.mediaSrc);
+            return;
+        }
+        if (!blob && isDiscordCdnUrl(entry.mediaSrc) && refreshState === "idle") {
+            setRefreshState("trying");
+            void refreshAttachmentUrl(entry.mediaSrc).then(fresh => {
+                setRefreshState("done");
+                if (fresh) {
+                    void refreshEntryMediaUrl(entry.mediaSrc, fresh);
+                    setBroken(false);
+                    setLoaded(false);
+                } else {
+                    setBroken(true);
+                }
+            });
             return;
         }
         setBroken(true);
+    }
+
+    const directSrc = restartTick === 0 || bustBroken
+        ? entry.mediaSrc
+        : entry.mediaSrc + (entry.mediaSrc.includes("?") ? "&" : "?") + "_gfr=" + restartTick;
+    const displaySrc = objectUrl || (isLocalSrc(entry.mediaSrc) ? EMPTY_PREVIEW_SRC : directSrc);
+    const previewStyle = {
+        width: "100%", height: 116, objectFit: "cover",
+        background: "var(--background-tertiary)", borderRadius: 6,
+        cursor: selectionMode ? "copy" : "pointer", opacity: selected ? 0.65 : 1,
+        display: "block"
     };
+
     const preview = broken
-        ? h("button", { style: Object.assign({}, buttonStyle(), { minHeight: 116, width: "100%" }), onClick: () => { setBroken(false); setLoaded(false); setBustBroken(false); setRestartTick(value => value + 1); } }, tr("Couldn't load preview · retry", "Falha ao carregar · tentar novamente"))
-        : isVideo
-            ? h("video", { src, autoPlay: true, controls: false, muted: true, loop: true, playsInline: true, onClick: clickPreview, onError: handlePreviewError, onLoadedData: () => setLoaded(true), title: tr("Click to send", "Clique para enviar"), style: previewStyle })
-            : settings.pauseGifPreviews && isAnimatedImage && !hasStaticPreview
-                ? h("div", { onClick: clickPreview, title: tr("Preview paused until its first frame is cached.", "Prévia pausada até o primeiro quadro ser armazenado."), style: Object.assign({}, previewStyle, { display: "flex", alignItems: "center", justifyContent: "center", opacity: 0.7 }) }, "Ⅱ")
-                : h("img", { src, loading: "lazy", decoding: "async", alt: entry.name, draggable: false, title: tr("Click to send", "Clique para enviar"), onClick: clickPreview, onError: handlePreviewError, onLoad: () => setLoaded(true), style: previewStyle });
+        ? h("button", {
+            type: "button",
+            style: Object.assign({}, buttonStyle(), { minHeight: 116, width: "100%" }),
+            onClick: handleRetryClick
+        }, tr("Couldn't load preview · retry", "Falha ao carregar · tentar novamente"))
+        : isUnpreviewable
+            ? h("button", {
+                type: "button",
+                style: Object.assign({}, buttonStyle(), { minHeight: 116, width: "100%" }),
+                onClick: () => window.open(entry.shareSrc, "_blank", "noopener,noreferrer")
+            }, tr("Open original media", "Abrir mídia original"))
+            : isVideo
+                ? h("video", {
+                    src: displaySrc, autoPlay: true, controls: false, muted: true, loop: true, playsInline: true,
+                    onClick: clickPreview, onError: handlePreviewError, onLoadedData: () => setLoaded(true),
+                    title: tr("Click to send", "Clique para enviar"), style: previewStyle
+                })
+                : canUseCanvas
+                    ? h(AnimatedCanvasImage, {
+                        label: entry.name, blob, mimeType, paused: !!settings.pauseGifPreviews,
+                        onClick: clickPreview, onLoad: () => setLoaded(true),
+                        onError: () => setCanvasFailed(true), style: previewStyle
+                    })
+                    : settings.pauseGifPreviews && isAnimatedImage && !hasStaticPreview
+                        ? h("div", {
+                            onClick: clickPreview,
+                            title: tr("Preview paused until a still frame is available.", "Prévia pausada até um quadro estático estar disponível."),
+                            style: Object.assign({}, previewStyle, { display: "flex", alignItems: "center", justifyContent: "center", opacity: 0.7 })
+                        }, "Ⅱ")
+                        : h("img", {
+                            src: displaySrc, loading: "lazy", decoding: "async", alt: entry.name,
+                            draggable: false, title: tr("Click to send", "Clique para enviar"),
+                            onClick: clickPreview, onError: handlePreviewError, onLoad: () => setLoaded(true),
+                            style: previewStyle
+                        });
 
     return h("div", {
         ref: tileRef,
@@ -3932,7 +4800,7 @@ function MediaTile({ entry, folder, onSend, onRename, onRemove, onTileContextMen
         },
         onContextMenu: event => onTileContextMenu?.(event, entry, folder),
         style: {
-            minWidth: 0, position: "relative",
+            minWidth: 0, position: "relative", userSelect: "none", WebkitUserSelect: "none",
             border: selected ? "2px solid var(--brand-500)" : isDropTarget ? "2px dashed var(--brand-500)" : "1px solid var(--border-subtle)",
             borderRadius: 9, padding: 8, background: "var(--background-secondary)",
             opacity: isDragging ? 0.45 : selected ? 0.65 : 1,
@@ -3943,17 +4811,22 @@ function MediaTile({ entry, folder, onSend, onRename, onRemove, onTileContextMen
         selectionMode ? h("button", {
             type: "button", "aria-label": selected ? tr("Deselect media", "Desmarcar mídia") : tr("Select media", "Selecionar mídia"),
             onClick: event => { event.stopPropagation(); onToggleSelect?.(entry.id); },
-            style: Object.assign({}, buttonStyle({ position: "absolute", zIndex: 2, top: 12, left: 12, padding: "3px 8px", borderRadius: 20, background: selected ? "var(--brand-500)" : "var(--background-primary)" }))
+            style: Object.assign({}, buttonStyle({
+                position: "absolute", zIndex: 2, top: 12, left: 12, padding: "3px 8px", borderRadius: 20,
+                background: selected ? "var(--brand-500)" : "var(--background-primary)"
+            }))
         }, selected ? "✓" : "○") : null,
         h("div", { style: { minHeight: 116, display: "flex", alignItems: "center", justifyContent: "center" } }, preview),
-        h("div", { style: { marginTop: 7, fontSize: 12, fontWeight: 600, color: TEXT_COLOR, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }, title: entry.name }, entry.name),
+        h("div", {
+            style: { marginTop: 7, fontSize: 12, fontWeight: 600, color: TEXT_COLOR, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
+            title: entry.name
+        }, entry.name),
         h("div", { style: { display: "flex", gap: 5, marginTop: 7, flexWrap: "wrap" } },
-            h("button", { style: buttonStyle({ flex: 1 }), onClick: onRename }, tr("Rename", "Renomear")),
-            h("button", { style: buttonStyle({ color: "var(--status-danger)" }), onClick: onRemove }, tr("Remove", "Remover"))
+            h("button", { type: "button", style: buttonStyle({ flex: 1 }), onClick: onRename }, tr("Rename", "Renomear")),
+            h("button", { type: "button", style: buttonStyle({ color: "var(--status-danger)" }), onClick: onRemove }, tr("Remove", "Remover"))
         )
     );
 }
-
 function ManagerModal({ modalProps }) {
     const React = getReact();
     const names = getFolderNames();
@@ -3974,7 +4847,7 @@ function ManagerModal({ modalProps }) {
     const [dropTargetMediaId, setDropTargetMediaId] = React.useState(null);
     const [draggedFolder, setDraggedFolder] = React.useState(null);
     const [dropTargetFolder, setDropTargetFolder] = React.useState(null);
-    const [, forceUpdate] = React.useState(0);
+    const [renderVersion, forceUpdate] = React.useState(0);
     const fileInputRef = React.useRef(null);
     const folderInputRef = React.useRef(null);
     const mediaDragStartRef = React.useRef(null);
@@ -4118,17 +4991,23 @@ function ManagerModal({ modalProps }) {
         minHeight: GRID_MIN_MAX_HEIGHT_PX + "px",
         overflowY: "auto", overflowX: "hidden", padding: 2
     };
-    const searchResults = isSearching ? searchAllFolders(debouncedQuery).slice(0, 60) : [];
-    const items = isSearching
-        ? searchResults.map(result => ({ folder: result.folder, entry: result.entry }))
-        : (folders[currentFolder] || []).map(entry => ({ folder: currentFolder, entry }));
+    const searchResults = React.useMemo(
+        () => isSearching ? searchAllFolders(debouncedQuery).slice(0, MAX_SEARCH_RESULTS) : [],
+        [isSearching, debouncedQuery, renderVersion]
+    );
+    const items = React.useMemo(
+        () => isSearching
+            ? searchResults.map(result => ({ folder: result.folder, entry: result.entry }))
+            : (folders[currentFolder] || []).map(entry => ({ folder: currentFolder, entry })),
+        [isSearching, searchResults, currentFolder, renderVersion]
+    );
     const selectedCount = selectedIds.size;
 
     function handleMediaPointerDown(event, id) {
         mediaDragStartRef.current = { x: event.clientX, y: event.clientY, id };
         mediaDraggingRef.current = false;
         mediaOverIdRef.current = null;
-        try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* window listeners are the fallback */ }
+        // Do not preventDefault here: Electron suppresses the synthesized click on the child preview.
     }
 
     function handleFolderPointerDown(event, name) {
@@ -4232,30 +5111,57 @@ function ManagerModal({ modalProps }) {
         });
     }
 
-    async function createFolder() {
-        const name = cleanFolderName(window.prompt(tr("New folder name", "Nome da nova pasta")));
-        if (!name) return;
-        if (folders[name]) return toast(tr("A folder with that name already exists.", "Já existe uma pasta com esse nome."), "warning");
-        folders[name] = [];
-        folderOrder = getFolderNames().concat(name).filter((value, index, values) => values.indexOf(value) === index);
-        await persist();
-        setActiveFolder(name);
-        setSelectionMode(false);
-        refresh();
+    function createFolder() {
+        openFolderNameModal({
+            title: tr("New folder", "Nova pasta"),
+            subtitle: tr("Choose a name for your new GIF folder.", "Escolha um nome para sua nova pasta de GIFs."),
+            onSubmit: async name => {
+                if (folders[name]) throw new Error(tr("A folder with that name already exists.", "Já existe uma pasta com esse nome."));
+                const previousOrder = folderOrder.slice();
+                folders[name] = [];
+                folderOrder = getFolderNames();
+                try {
+                    await persist();
+                } catch (error) {
+                    delete folders[name];
+                    folderOrder = previousOrder;
+                    throw error;
+                }
+                setActiveFolder(name);
+                setSelectionMode(false);
+                setSelectedIds(new Set());
+                refresh();
+            }
+        });
     }
 
-    async function renameActiveFolder() {
+    function renameActiveFolder() {
         if (!currentFolder) return;
-        const next = cleanFolderName(window.prompt(tr("Rename folder", "Renomear pasta"), currentFolder));
-        if (!next || next === currentFolder) return;
-        if (folders[next]) return toast(tr("A folder with that name already exists.", "Já existe uma pasta com esse nome."), "warning");
-        const order = getFolderNames();
-        folders[next] = folders[currentFolder];
-        delete folders[currentFolder];
-        folderOrder = order.map(name => name === currentFolder ? next : name);
-        await persist();
-        setActiveFolder(next);
-        refresh();
+        openFolderNameModal({
+            title: tr("Rename folder", "Renomear pasta"),
+            subtitle: tr("Choose a new name for this folder.", "Escolha um novo nome para esta pasta."),
+            initialValue: currentFolder,
+            submitLabel: tr("Rename", "Renomear"),
+            onSubmit: async next => {
+                if (next === currentFolder) return true;
+                if (folders[next]) throw new Error(tr("A folder with that name already exists.", "Já existe uma pasta com esse nome."));
+                const order = getFolderNames();
+                const oldEntries = folders[currentFolder];
+                folders[next] = oldEntries;
+                delete folders[currentFolder];
+                folderOrder = order.map(name => name === currentFolder ? next : name);
+                try {
+                    await persist();
+                } catch (error) {
+                    delete folders[next];
+                    folders[currentFolder] = oldEntries;
+                    folderOrder = order;
+                    throw error;
+                }
+                setActiveFolder(next);
+                refresh();
+            }
+        });
     }
 
     async function deleteActiveFolder() {
