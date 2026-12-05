@@ -39,7 +39,7 @@ const file = process.env.VESPER_KITTYCORD_ASAR;
 const entries = asar.listPackage(file);
 const pkg = JSON.parse(asar.extractFile(file, "package.json").toString("utf8"));
 const renderer = asar.extractFile(file, "renderer.js").toString("utf8");
-const markers = ["VesperGifFoldersKittycord", "GifFolders_data_v3", "ChatInputButtonAPI", "GIPHY Search", "api.giphy.com", "randomid", "Powered by GIPHY"];
+const markers = ["VesperGifFoldersKittycord", "GifFolders_data_v3", "ChatInputButtonAPI", "GIPHY Search", "GIPHY API Key", "api.giphy.com", "randomid", "Powered by GIPHY"];
 const missing = markers.filter(marker => !renderer.includes(marker));
 if (pkg.main !== "patcher.js") throw new Error("Standalone package entry point is not patcher.js.");
 if (missing.length) throw new Error("Compiled renderer is missing Vesper markers: " + missing.join(", "));

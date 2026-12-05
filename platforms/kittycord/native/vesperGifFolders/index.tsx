@@ -12,9 +12,10 @@
  */
 import { ChatBarButton } from "@api/ChatButtons";
 import * as DataStore from "@api/DataStore";
+import { definePluginSettings } from "@api/Settings";
 import { getCurrentChannel, insertTextIntoChatInputBox, sendMessage } from "@utils/discord";
 import { ModalCloseButton, ModalContent, ModalHeader, ModalRoot, openModal } from "@utils/modal";
-import definePlugin, { StartAt } from "@utils/types";
+import definePlugin, { OptionType, StartAt } from "@utils/types";
 import { findByPropsLazy } from "@webpack";
 import { ContextMenuApi, FluxDispatcher, Menu, React, RestAPI, showToast, Slider } from "@webpack/common";
 
@@ -166,13 +167,19 @@ function normalizeSettings(raw) {
 }
 
 async function saveSettings() {
-    await DataStore.set(SETTINGS_KEY, settings);
+    const persistedSettings = Object.assign({}, settings);
+    delete persistedSettings.giphyApiKey;
+    await DataStore.set(SETTINGS_KEY, persistedSettings);
     if (managerRefresh) managerRefresh();
 }
 
-function setSetting(key, value) {
+function setSetting(key, value, syncNative = true) {
     settings = normalizeSettings(Object.assign({}, settings, { [key]: value }));
     void saveSettings();
+    if (key === "giphyApiKey" && syncNative && nativeSettings.pluginName) {
+        const nativeKey = nativeSettings.store.giphyApiKey;
+        if (nativeKey !== settings.giphyApiKey) nativeSettings.store.giphyApiKey = settings.giphyApiKey;
+    }
     if (key === "maxCacheSize") {
         void applyCacheBudget().then(async () => {
             cacheStatsSnapshot = await getMediaCacheStats();
@@ -180,6 +187,20 @@ function setSetting(key, value) {
         });
     }
 }
+
+const nativeSettings = definePluginSettings({
+    giphyApiKey: {
+        type: OptionType.STRING,
+        displayName: "GIPHY API Key",
+        description: "API key used by GIPHY Search. Stored locally in Kittycord settings.",
+        placeholder: "Paste your GIPHY API key",
+        default: "",
+        componentProps: { type: "password", autoComplete: "off", spellCheck: false },
+        onChange(value) {
+            if (ready) setSetting("giphyApiKey", value, false);
+        }
+    }
+});
 
 function getMaxTotalCacheBytes() {
     if (settings.maxCacheSize === "unlimited") return Number.POSITIVE_INFINITY;
@@ -5739,6 +5760,7 @@ export default definePlugin({
     description: "Save GIFs, images and videos into folders, browse them in a chat manager, and move your library with portable JSON backups.",
     authors: [{ name: "Thunde", id: 0n }, { name: "Vesper", id: 0n }],
     tags: ["Media", "Utility"],
+    settings: nativeSettings,
     dependencies: ["ChatInputButtonAPI"],
     startAt: StartAt.Init,
 
@@ -5760,6 +5782,17 @@ export default definePlugin({
     async start() {
         try {
             await loadFolders();
+            const legacyGiphyKey = settings.giphyApiKey;
+            const nativeGiphyKey = typeof nativeSettings.store.giphyApiKey === "string"
+                ? nativeSettings.store.giphyApiKey.slice(0, 256)
+                : "";
+            if (nativeGiphyKey.trim()) {
+                settings = normalizeSettings(Object.assign({}, settings, { giphyApiKey: nativeGiphyKey }));
+            } else if (legacyGiphyKey.trim()) {
+                settings = normalizeSettings(Object.assign({}, settings, { giphyApiKey: legacyGiphyKey }));
+                nativeSettings.store.giphyApiKey = legacyGiphyKey;
+            }
+            await saveSettings();
             ready = true;
         } catch (error) {
             console.error("[Vesper GIF Folders] Failed to load library:", error);

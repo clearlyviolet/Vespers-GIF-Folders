@@ -9,7 +9,7 @@ O Vesper inclui uma pesquisa integrada ao GIPHY. Abra **GIPHY Search** no gerenc
 1. Crie uma aplicação e uma chave de API no [GIPHY Developers Dashboard](https://developers.giphy.com/dashboard/).
 2. Use uma chave separada para cada edição/cliente Vesper, conforme a orientação do GIPHY.
 3. No Equicord ou Vencord, abra as configurações do plugin **GIF Folders** e informe a chave em **GIPHY API Key**.
-4. No Kittycord, abra o Vesper, entre nas configurações pelo ícone de engrenagem e informe a chave em **GIPHY API Key**.
+4. No Kittycord, abra **Configurações → Plugins**, localize **VesperGifFoldersKittycord**, clique na engrenagem do cartão e informe a chave em **GIPHY API Key**. O campo é mascarado como senha.
 5. Feche e abra novamente a janela do Vesper. A busca começa com os GIFs em alta.
 
 A chave é salva nas configurações locais do respectivo cliente e é enviada diretamente ao GIPHY nas requisições. Ela não é incorporada ao código-fonte nem enviada a um servidor do Vesper. Como as chamadas são feitas pelo próprio cliente, trate a chave como um identificador de aplicação, não como um segredo de servidor, e não a publique em commits ou capturas de tela.
@@ -43,7 +43,7 @@ Vesper includes an integrated GIPHY search tool. Open **GIPHY Search** from the 
 1. Create an application and an API key in the [GIPHY Developers Dashboard](https://developers.giphy.com/dashboard/).
 2. Use a separate key for each Vesper client/edition, as required by GIPHY's platform guidance.
 3. In Equicord or Vencord, open the **GIF Folders** plugin settings and enter the key in **GIPHY API Key**.
-4. In Kittycord, open Vesper, use the gear icon to open settings, and enter the key in **GIPHY API Key**.
+4. In Kittycord, open **Settings → Plugins**, find **VesperGifFoldersKittycord**, click the gear on its plugin card, and enter the key in **GIPHY API Key**. The field is masked as a password.
 5. Close and reopen the Vesper window. Trending GIFs load automatically.
 
 The key is stored in that client's local plugin settings and sent directly to GIPHY with API requests. It is not compiled into source code or sent to a Vesper server. Because requests are made from the client, treat the key as an application identifier rather than a server secret, and do not publish it in commits or screenshots.
