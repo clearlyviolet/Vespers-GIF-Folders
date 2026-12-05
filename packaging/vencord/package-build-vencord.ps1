@@ -53,6 +53,7 @@ $licensesTarget = Join-Path $packageRoot "LICENSES"
 New-Item -ItemType Directory -Path $docsTarget -Force | Out-Null
 New-Item -ItemType Directory -Path $licensesTarget -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $PluginRoot "platforms\vencord\README.md") -Destination (Join-Path $docsTarget "INSTALL-VENCORD.md")
+Copy-Item -LiteralPath (Join-Path $PluginRoot "docs\GIPHY-SEARCH.md") -Destination (Join-Path $docsTarget "GIPHY-SEARCH.md")
 Copy-Item -LiteralPath (Join-Path $PluginRoot "LICENSE") -Destination (Join-Path $packageRoot "LICENSE")
 Copy-Item -LiteralPath (Join-Path $VencordRoot "LICENSE") -Destination (Join-Path $licensesTarget "Vencord-LICENSE.txt")
 $installerLicenseUrl = "https://raw.githubusercontent.com/Vencord/Installer/$($installerRelease.tag_name)/LICENSE"

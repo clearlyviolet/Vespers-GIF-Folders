@@ -1,0 +1,129 @@
+﻿name: Build Vesper Kittycord
+
+on:
+  workflow_dispatch:
+    inputs:
+      kittycord_ref:
+        description: Kittycord branch, tag, or commit to build against
+        required: false
+        default: 722ded3561f19fca35eea9796229e24807361aae
+        type: string
+  push:
+    branches:
+      - "kittycord-native-edition"
+    tags:
+      - "kittycord-v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: vesper-kittycord-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows-x64:
+    name: Build native Kittycord package for Windows x64
+    runs-on: windows-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Check out Vesper plugin source
+        uses: actions/checkout@v6
+        with:
+          path: plugin-source
+
+      - name: Check out Kittycord source
+        uses: actions/checkout@v6
+        with:
+          repository: KittyCord-Production/Kittycord
+          ref: ${{ github.event.inputs.kittycord_ref || '722ded3561f19fca35eea9796229e24807361aae' }}
+          path: kittycord-source
+
+      - name: Set up Node.js and pnpm
+        uses: pnpm/setup@v1
+        with:
+          package-json-file: kittycord-source/package.json
+          runtime: node@24
+          cache: true
+          cache-dependency-path: kittycord-source/pnpm-lock.yaml
+          install: false
+
+      - name: Add Vesper as a native Kittycord plugin
+        shell: pwsh
+        run: |
+          $pluginTarget = Join-Path $env:GITHUB_WORKSPACE "kittycord-source/src/kittycordplugins/vesperGifFolders"
+          New-Item -ItemType Directory -Path $pluginTarget -Force | Out-Null
+          Copy-Item "$env:GITHUB_WORKSPACE/plugin-source/platforms/kittycord/native/vesperGifFolders/index.tsx" $pluginTarget -Force
+
+      - name: Install Kittycord dependencies
+        working-directory: kittycord-source
+        shell: pwsh
+        run: pnpm install --frozen-lockfile
+
+      - name: Type-check Kittycord
+        working-directory: kittycord-source
+        shell: pwsh
+        run: pnpm exec tsc --noEmit --pretty false
+
+      - name: Lint the native Vesper plugin
+        working-directory: kittycord-source
+        shell: pwsh
+        run: pnpm exec oxlint src/kittycordplugins/vesperGifFolders/index.tsx
+
+      - name: Build standalone Kittycord with Vesper
+        working-directory: kittycord-source
+        shell: pwsh
+        run: |
+          $pluginCommit = (git -C "$env:GITHUB_WORKSPACE/plugin-source" rev-parse HEAD).Trim()
+          $sourceDateEpoch = (git -C "$env:GITHUB_WORKSPACE/plugin-source" log -1 --format=%ct HEAD).Trim()
+          $env:EQUICORD_HASH = $pluginCommit
+          $env:KITTYCORD_REMOTE = "clearlyviolet/Vespers-GIF-Folders"
+          $env:SOURCE_DATE_EPOCH = $sourceDateEpoch
+          node --require=./scripts/suppressExperimentalWarnings.js ./scripts/build/build.mjs --standalone --disable-updater
+
+      - name: Package Vesper Kittycord
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -like "kittycord-v*") {
+            $version = $env:GITHUB_REF_NAME.Substring("kittycord-v".Length)
+          } else {
+            $version = "preview-$env:GITHUB_RUN_NUMBER"
+          }
+          & "$env:GITHUB_WORKSPACE/plugin-source/packaging/kittycord/package-build-kittycord.ps1" -KittycordRoot "$env:GITHUB_WORKSPACE/kittycord-source" -PluginRoot "$env:GITHUB_WORKSPACE/plugin-source" -OutputRoot "$env:GITHUB_WORKSPACE/output" -Version $version
+
+      - name: Upload testable Actions artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Vesper-Kittycord-Windows-x64
+          path: |
+            output/*.zip
+            output/*.sha256.txt
+            output/desktop.asar
+            output/desktop.asar.sha256
+            output/version.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v3
+        with:
+          name: Vesper's GIF Folders for Kittycord ${{ github.ref_name }}
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref_name, '-alpha.') || contains(github.ref_name, '-preview.') || contains(github.ref_name, '-beta.') || contains(github.ref_name, '-rc.') }}
+          files: |
+            output/*.zip
+            output/*.sha256.txt
+            output/desktop.asar
+            output/desktop.asar.sha256
+            output/version.txt
+          body: |
+            Native Kittycord desktop build for Windows x64 with Vesper's GIF Folders integrated.
+
+            The ZIP contains the standalone Kittycord desktop payload, install/uninstall scripts, source references, licenses, build information, and SHA-256 checksums. It patches an existing Discord Desktop installation; it is not a standalone Discord installer.
+
+            This distribution uses Kittycord's normal per-user data directory and preserves existing settings, plugins, themes, and Vesper's GIF Folders library. The embedded Kittycord updater is disabled so it cannot replace this Vesper build with a different client distribution from the shared repository.
+
+            Close Discord before installing or uninstalling. Keep %LOCALAPPDATA%\VesperKittycord in place while the custom build is installed.
+            See the included Portuguese and English installation guides before installing.

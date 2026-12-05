@@ -65,8 +65,11 @@ The inject command uses the local Vencord build and its development data directo
 - Keyboard shortcut to open or close the manager (Alt+G by default).
 - Adjustable grid layout, preview behavior, and interface options.
 - Find duplicate entries using URL, exact-file, and visual-frame comparisons where the runtime supports image decoding.
+- Search GIPHY for trending or keyword-based GIFs, preview results, and send them directly to chat. GIPHY search results cannot be saved into Vesper folders.
 
 **Backup and restore:** Backup JSON creates one portable .giffolders.json file for the whole library. The importer restores embedded media up to the 20 MB per-file limit; larger or unavailable items depend on their original links. Export files writes media as regular files while preserving folders; use Import exported folder to restore that folder structure.
+
+See the [GIPHY Search setup and usage guide](../../docs/GIPHY-SEARCH.md).
 
 ## Releases and source
 

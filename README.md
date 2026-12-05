@@ -14,7 +14,7 @@ A Discord media-folder plugin with ready-to-install Windows x64 editions for **E
 
 | Client | Package | Installation guide |
 | --- | --- | --- |
-| **Kittycord** | [Native Kittycord Windows x64 release](https://github.com/clearlyviolet/Vespers-GIF-Folders/releases/tag/kittycord-v0.1.0) | [Kittycord guide](docs/INSTALL-KITTYCORD-EN.md) |
+| **Kittycord** | [Native Kittycord Windows x64 release](https://github.com/clearlyviolet/Vespers-GIF-Folders/releases/tag/kittycord-v0.1.1) | [Kittycord guide](docs/INSTALL-KITTYCORD-EN.md) |
 | **Vencord** | Windows x64 package in [Releases](https://github.com/clearlyviolet/Vespers-GIF-Folders/releases) | [Vencord guide](platforms/vencord/README.md) |
 | **Equicord** | Vesper Edition Windows x64 package in [Releases](https://github.com/clearlyviolet/Vespers-GIF-Folders/releases) | [Equicord guide](docs/INSTALL-EN.md) |
 
@@ -27,7 +27,7 @@ The **native Kittycord edition** is the recommended option for current Kittycord
 The Kittycord Windows x64 release includes the standalone Kittycord desktop payload with Vesper's GIF Folders integrated, install/uninstall scripts, build information, source references, license notices, and SHA-256 checksums.
 
 Quick installation:
-1. Download the [Vesper Kittycord Windows x64 ZIP](https://github.com/clearlyviolet/Vespers-GIF-Folders/releases/tag/kittycord-v0.1.0).
+1. Download the [Vesper Kittycord Windows x64 ZIP](https://github.com/clearlyviolet/Vespers-GIF-Folders/releases/tag/kittycord-v0.1.1).
 2. Extract the complete ZIP to a temporary folder.
 3. Close Discord, Discord PTB, and Discord Canary completely.
 4. Run `Install-VesperKittycord.bat` and select the installation to patch.
@@ -55,6 +55,9 @@ Feature availability can vary slightly by client integration.
 - Open or close the manager with a keyboard shortcut (Alt+G by default).
 - Adjust grid layout, preview behavior, and interface options.
 - Find duplicate entries using URL, exact-file, and visual-frame comparisons where the runtime supports image decoding.
+- Search GIPHY for trending or keyword-based GIFs, preview results, and send them directly to chat. Each official client includes its own GIPHY application key, so no setup is required. Search results are not added to the Vesper library.
+
+See the [GIPHY Search setup and usage guide](docs/GIPHY-SEARCH.md). Users can optionally override the bundled key in plugin settings.
 
 **Backup and restore:** `Backup JSON` creates one portable `.giffolders.json` file for the whole library. Embedded media restoration is limited to 20 MB per item; larger or unavailable items depend on their original links. `Export files` writes regular media files while preserving folder names; use `Import exported folder` to restore that structure. The JSON backup importer accepts files up to 200 MB.
 
@@ -86,7 +89,7 @@ Running a workflow manually creates a downloadable Actions artifact for testing 
 
 ### Privacy and trust
 
-Folder metadata, plugin settings, and media cache are stored locally using the client's storage facilities. The plugin does not provide a hosted account, cloud-sync service, or remote analytics endpoint. JSON backups can contain folder names, saved media links, and embedded media bytes; exported folders contain the media files saved by the user. Store and share these files carefully. See [PRIVACY.md](docs/PRIVACY.md).
+Folder metadata, plugin settings, and media cache are stored locally using the client's storage facilities. The plugin does not provide a hosted account, cloud-sync service, or remote analytics endpoint. GIPHY Search calls GIPHY directly from the client using the platform-specific bundled application key; this key is public to client inspectors and is not a server secret. See [PRIVACY.md](docs/PRIVACY.md) and the [GIPHY Search guide](docs/GIPHY-SEARCH.md). JSON backups can contain folder names, saved media links, and embedded media bytes; exported folders contain the media files saved by the user. Store and share these files carefully.
 
 Review the installation scripts, source references, third-party notices, licenses, and checksums before running a package. Equicord, Vencord, Kittycord, and Discord are separate projects; this repository is an unofficial community distribution and is not affiliated with or endorsed by Discord Inc.
 
@@ -108,7 +111,7 @@ The plugin is licensed under **GNU GPL version 3 or later**. See [LICENSE](LICEN
 
 | Cliente | Pacote | Guia de instalação |
 | --- | --- | --- |
-| **Kittycord** | [Release nativa Kittycord para Windows x64](https://github.com/clearlyviolet/Vespers-GIF-Folders/releases/tag/kittycord-v0.1.0) | [Guia Kittycord](docs/INSTALL-KITTYCORD-PT-BR.md) |
+| **Kittycord** | [Release nativa Kittycord para Windows x64](https://github.com/clearlyviolet/Vespers-GIF-Folders/releases/tag/kittycord-v0.1.1) | [Guia Kittycord](docs/INSTALL-KITTYCORD-PT-BR.md) |
 | **Vencord** | Pacote Windows x64 na página de [Releases](https://github.com/clearlyviolet/Vespers-GIF-Folders/releases) | [Guia Vencord](platforms/vencord/README-PT-BR.md) |
 | **Equicord** | Pacote Vesper Edition Windows x64 na página de [Releases](https://github.com/clearlyviolet/Vespers-GIF-Folders/releases) | [Guia Equicord](docs/INSTALL-PT-BR.md) |
 
@@ -121,7 +124,7 @@ A **edição nativa para Kittycord** é a opção recomendada para as versões a
 A release Kittycord para Windows x64 inclui o cliente Kittycord compilado com o Vesper's GIF Folders integrado, scripts de instalação e desinstalação, informações da compilação, referências ao código-fonte, avisos de licenças e hashes SHA-256.
 
 Instalação rápida:
-1. Baixe o [ZIP Vesper Kittycord para Windows x64](https://github.com/clearlyviolet/Vespers-GIF-Folders/releases/tag/kittycord-v0.1.0).
+1. Baixe o [ZIP Vesper Kittycord para Windows x64](https://github.com/clearlyviolet/Vespers-GIF-Folders/releases/tag/kittycord-v0.1.1).
 2. Extraia o ZIP completo para uma pasta temporária.
 3. Feche completamente o Discord, Discord PTB e Discord Canary.
 4. Execute `Install-VesperKittycord.bat` e selecione a instalação que deseja modificar.
@@ -149,6 +152,9 @@ A disponibilidade de algumas funções pode variar conforme a integração de ca
 - Abra ou feche o gerenciador com um atalho de teclado (Alt+G por padrão).
 - Ajuste a grade, o comportamento das prévias e outras opções da interface.
 - Encontre itens duplicados por URL, comparação exata de arquivos e comparação visual de quadros, quando o ambiente oferecer suporte à decodificação de imagens.
+- Pesquise GIFs em alta ou por palavras-chave no GIPHY, visualize prévias e envie os resultados diretamente ao chat. Cada cliente oficial inclui sua própria chave de aplicação GIPHY, sem exigir configuração. Os resultados da pesquisa não são adicionados à biblioteca do Vesper.
+
+Consulte o [guia de configuração e uso da pesquisa GIPHY](docs/GIPHY-SEARCH.md). A chave integrada pode ser substituída opcionalmente nas configurações do plugin.
 
 **Backup e restauração:** `Backup JSON` cria um único arquivo `.giffolders.json` portátil com a biblioteca inteira. A restauração de mídias incorporadas é limitada a 20 MB por arquivo; itens maiores ou indisponíveis dependem dos links originais. `Export files` salva as mídias como arquivos comuns, preservando os nomes das pastas; use `Importar pasta exportada` para restaurar essa estrutura. O importador de backup JSON aceita arquivos de até 200 MB.
 
@@ -180,7 +186,7 @@ Executar um workflow manualmente gera um artefato baixável na página Actions p
 
 ### Privacidade e confiança
 
-Os metadados das pastas, as configurações do plugin e o cache de mídia são armazenados localmente, usando os recursos do próprio cliente. O plugin não oferece conta hospedada, sincronização em nuvem ou endpoint de análise remota. Os backups JSON podem conter nomes de pastas, links de mídias salvas e dados de mídia incorporados; as pastas exportadas contêm os arquivos de mídia salvos pelo usuário. Armazene e compartilhe esses arquivos com cuidado. Consulte [PRIVACY.md](docs/PRIVACY.md).
+Os metadados das pastas, as configurações do plugin e o cache de mídia são armazenados localmente, usando os recursos do próprio cliente. O plugin não oferece conta hospedada, sincronização em nuvem ou endpoint de análise remota. A pesquisa GIPHY acessa o serviço diretamente pelo cliente usando a chave de aplicação integrada de cada plataforma; essa chave é pública para quem inspecionar o cliente e não é um segredo de servidor. Consulte [PRIVACY.md](docs/PRIVACY.md) e o [guia da pesquisa GIPHY](docs/GIPHY-SEARCH.md). Os backups JSON podem conter nomes de pastas, links de mídias salvas e dados de mídia incorporados; as pastas exportadas contêm os arquivos de mídia salvos pelo usuário. Armazene e compartilhe esses arquivos com cuidado.
 
 Confira os scripts de instalação, as referências ao código-fonte, os avisos de terceiros, as licenças e os hashes antes de executar qualquer pacote. Equicord, Vencord, Kittycord e Discord são projetos distintos; este repositório é uma distribuição comunitária não oficial, sem afiliação ou endosso da Discord Inc.
 
