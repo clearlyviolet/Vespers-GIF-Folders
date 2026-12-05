@@ -9,6 +9,8 @@ on:
         default: 4a96887e7ce14119a5f48b5cf13819fc1908ba3b
         type: string
   push:
+    branches:
+      - "kittycord-native-edition"
     tags:
       - "vencord-v*"
 

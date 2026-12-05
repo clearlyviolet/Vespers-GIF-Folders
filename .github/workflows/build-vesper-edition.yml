@@ -9,6 +9,8 @@ on:
         default: main
         type: string
   push:
+    branches:
+      - "kittycord-native-edition"
     tags:
       - "edition-v*"
 
