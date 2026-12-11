@@ -17,7 +17,7 @@ Import the host-independent surface from `index.ts`. The individual modules can 
   cache-metadata validation, legacy URL indexing, and a pure LRU eviction plan.
 - `media-cache-migration.ts`: safe data-URL header parsing, legacy metadata
   normalization, migration metadata construction, unambiguous source resolution,
-  the deletion safety gate, and pure reconciliation of legacy cache indexes/pending records. Base64 decoding and storage remain host duties.
+  the deletion safety gate, pure reconciliation of legacy cache indexes/pending records, oldest single-blob migration planning, and base64 payload-size inspection before decoding. Base64 decoding and storage remain host duties.
 - `giphy.ts`: tolerant GIPHY page parsing, result typing, canonical share-link
   validation, and HTTPS-only GIPHY analytics URL validation.
 - `persistence.ts`: stable storage-key identifiers copied from the current edition
@@ -41,7 +41,7 @@ through `tsx`. Run this from the Vesper repository root with `tsx` available on 
 tsx --test platforms/equicord-phoenix/core/core.test.ts
 ```
 
-The 29-test suite covers backup parsing and streaming, legacy entry compatibility, duplicate semantics,
+The 32-test suite covers backup parsing and streaming, legacy entry compatibility, duplicate semantics,
 immutable folder operations, prototype-key folder names, cache hashing/budgets/
 eviction, hash collisions, GIPHY parsing and URL validation, legacy cache
 migration safety gates, persistence-key/migration precedence, v2 backup construction, and backup-import planning. It does not
@@ -118,11 +118,13 @@ host-adapter responsibilities.
 ## Legacy media-cache migration regression cases
 
 - Non-string values, missing commas, non-base64 data URLs, and empty payloads are rejected.
+- Base64 payload alphabet, padding, and decoded byte size can be checked before allocating the decoded bytes; configured size limits are enforced before host decoding.
 - Data URL MIME types are retained; an empty MIME type falls back to application/octet-stream.
 - Legacy timestamps are accepted only when finite; invalid values use the supplied fallback.
 - An explicit legacy `loopsForever: false` is preserved rather than replaced by detection.
 - Invalid, zero, fractional, or unsafe-integer payload sizes cannot produce cache metadata.
 - Missing and ambiguous legacy URL hashes are never resolved by guessing.
+- The oldest single-record cache is planned through the same unique old-hash index; unmatched, ambiguous, and already-converted entries are reported separately.
 - Legacy v1 metadata/data pairs are accepted only when both records exist; orphan halves are scheduled for cleanup only after library load.
 - Already-converted cache records are removed as redundant; unreferenced or ambiguous legacy records are retained until the library is safely loaded.
 - Legacy records are eligible for deletion only after destination write, read-back verification, current-run confirmation, and successful library loading.

@@ -37,6 +37,9 @@ import {
     normalizeLegacyCacheMetadata,
     resolveLegacyCacheSource,
     planLegacyCacheIndexMigration,
+    estimateBase64ByteLength,
+    inspectLegacyDataUrl,
+    planLegacyBlobMigration,
     splitLegacyDataUrl
 } from "./media-cache-migration";
 
@@ -587,4 +590,52 @@ test("legacy cache index planning retains unreferenced data until library load",
     assert.deepEqual(plan.pending, []);
     assert.deepEqual(plan.orphanedV1Ids, ["half"]);
     assert.deepEqual(plan.removableRecordKeys, []);
+});
+
+
+test("base64 size inspection validates payloads before decoding", () => {
+    assert.equal(estimateBase64ByteLength("AQID"), 3);
+    assert.equal(estimateBase64ByteLength("AQI="), 2);
+    assert.equal(estimateBase64ByteLength("AQ=="), 1);
+    assert.equal(estimateBase64ByteLength("AQI"), 2);
+    assert.equal(estimateBase64ByteLength("A Q I D\n"), 3);
+    assert.equal(estimateBase64ByteLength(""), null);
+    assert.equal(estimateBase64ByteLength("A"), null);
+    assert.equal(estimateBase64ByteLength("AQ="), null);
+    assert.equal(estimateBase64ByteLength("AQI=="), null);
+    assert.equal(estimateBase64ByteLength("AQ==AA"), null);
+    assert.equal(estimateBase64ByteLength("%%%"), null);
+    assert.equal(estimateBase64ByteLength(null), null);
+});
+
+test("legacy data URL inspection enforces the byte limit before host decoding", () => {
+    assert.deepEqual(inspectLegacyDataUrl("data:image/gif;base64,AQID", 3), {
+        mimeType: "image/gif", base64: "AQID", decodedSize: 3
+    });
+    assert.equal(inspectLegacyDataUrl("data:image/gif;base64,AQID", 2), null);
+    assert.equal(inspectLegacyDataUrl("data:;base64,AQ==", 1)?.mimeType, "application/octet-stream");
+    assert.equal(inspectLegacyDataUrl("data:image/gif;base64,AQ=@", 20), null);
+    assert.equal(inspectLegacyDataUrl("not a data url", 20), null);
+});
+
+test("oldest single-blob cache planning rejects ambiguous sources and preserves current copies", () => {
+    const keepSource = "https://media.example/keep.gif";
+    const currentSource = "https://media.example/current.gif";
+    const plan = planLegacyBlobMigration({
+        migrate: { dataUrl: "data:image/gif;base64,AQ==" },
+        ambiguous: { dataUrl: "data:image/gif;base64,Ag==" },
+        current: { dataUrl: "data:image/gif;base64,Aw==" },
+        unused: { dataUrl: "data:image/gif;base64,BA==" }
+    }, new Map([
+        ["migrate", keepSource],
+        ["ambiguous", null],
+        ["current", currentSource]
+    ]), new Set([hashMediaUrl(currentSource)]));
+
+    assert.deepEqual(plan.candidates, [{
+        oldKey: "migrate", key: hashMediaUrl(keepSource), src: keepSource,
+        value: { dataUrl: "data:image/gif;base64,AQ==" }
+    }]);
+    assert.deepEqual(plan.skippedUnmatchedOrAmbiguous, ["ambiguous", "unused"]);
+    assert.deepEqual(plan.skippedAlreadyConverted, ["current"]);
 });

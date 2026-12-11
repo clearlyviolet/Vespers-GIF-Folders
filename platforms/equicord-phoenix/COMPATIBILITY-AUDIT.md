@@ -109,7 +109,7 @@ Completed in this branch:
 5. Extracted tolerant GIPHY response parsing, canonical share URL checks, and HTTPS analytics URL checks into `core/giphy.ts`.
 6. Extracted host-independent legacy cache data-URL parsing, metadata normalization, migration metadata construction, unambiguous source resolution, and the legacy-deletion safety gate into `core/media-cache-migration.ts`.
 7. Added `core/index.ts` as the shared import surface.
-8. Added `core/core.test.ts` with 29 executable regression tests; all 29 pass in the local Equicord development workspace, with strict TypeScript checks passing for the core and tests.
+8. Added `core/core.test.ts` with 32 executable regression tests; all 32 pass in the local Equicord development workspace, with strict TypeScript checks passing for the core and tests.
 9. Fixed a prototype-key folder-name bug found by the tests (`constructor` and `__proto__` are now handled as ordinary names).
 10. Documented the regression suite command and coverage in `core/README.md`.
 11. Recorded the host-coupled surface, persistent keys, migration invariants, and feature parity requirements in this audit.
@@ -121,6 +121,8 @@ Completed in this branch:
 17. Added a streaming backup-envelope parser that preserves unknown-root-property tolerance, skips non-array folder values, rejects duplicate/missing folders properties, and hands entries to host callbacks one at a time. Host callbacks own normalization, deduplication, persistence, and partial-import policy.
 18. Added a streaming import planner that normalizes one entry at a time, preserves folder-local duplicate behavior and empty folders, safely handles special folder names, and returns accepted entries if a later parse error interrupts the stream.
 19. Added a streaming v2 JSON export generator that serializes one entry at a time, preserves folder/entry order and special folder names, and delegates media embedding and file writing to the host.
+20. Added base64 alphabet/padding validation and exact decoded-size estimation so adapters can reject oversized legacy data URLs before allocating decoded bytes.
+21. Added a pure planner for the oldest single-record cache, resolving only unique old URL hashes and reporting unmatched, ambiguous, and already-converted records separately.
 Still pending:
 
 1. Expand automated tests for edge cases and add CI wiring when the project chooses a repository-level test harness.
