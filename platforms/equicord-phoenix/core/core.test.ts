@@ -40,6 +40,7 @@ import {
 } from "./media-cache-migration";
 
 import { selectVesperLibrarySource, VESPER_STORAGE_KEYS } from "./persistence";
+import { createVesperBackupEntry, createVesperBackupEnvelope, VESPER_BACKUP_TYPE, VESPER_BACKUP_VERSION } from "./backup";
 
 const gif = (id: string, shareSrc = `https://giphy.com/gifs/${id}`) => ({
     id,
@@ -224,4 +225,34 @@ test("persistence contract preserves existing keys and legacy source precedence"
     assert.equal(selectVesperLibrarySource([], { B: [] }, { C: [] }), "defaults");
     assert.equal(selectVesperLibrarySource(null, {}, { C: ["https://example.com/a.gif"] }), "legacy-v1");
     assert.equal(selectVesperLibrarySource(undefined, {}, {}), "defaults");
+});
+
+test("backup construction preserves the v2 interchange format", () => {
+    const source = gif("entry");
+    const exported = createVesperBackupEntry(source, "data:image/gif;base64,AA==");
+    assert.deepEqual(exported, {
+        name: "entry",
+        shareSrc: source.shareSrc,
+        mediaSrc: source.mediaSrc,
+        addedAt: source.addedAt,
+        dataUrl: "data:image/gif;base64,AA=="
+    });
+    assert.equal("id" in exported, false);
+    assert.equal(createVesperBackupEntry(source, "https://example.com/file.gif").dataUrl, undefined);
+
+    const folders = { Favorites: [exported] };
+    const envelope = createVesperBackupEnvelope(folders, 123);
+    assert.equal(envelope.type, VESPER_BACKUP_TYPE);
+    assert.equal(envelope.version, VESPER_BACKUP_VERSION);
+    assert.equal(envelope.exportedAt, 123);
+    assert.deepEqual(envelope.folders, folders);
+    assert.notEqual(envelope.folders.Favorites, folders.Favorites);
+    assert.equal(inspectVesperBackup(JSON.parse(JSON.stringify(envelope)))?.entryCount, 1);
+    assert.throws(() => createVesperBackupEnvelope({}, Number.NaN), RangeError);
+
+    const specialFolders = Object.create(null) as Record<string, typeof exported[]>;
+    Object.defineProperty(specialFolders, "__proto__", { value: [exported], enumerable: true });
+    const specialEnvelope = createVesperBackupEnvelope(specialFolders, 124);
+    assert.equal(Object.hasOwn(specialEnvelope.folders, "__proto__"), true);
+    assert.equal(specialEnvelope.folders["__proto__"].length, 1);
 });
