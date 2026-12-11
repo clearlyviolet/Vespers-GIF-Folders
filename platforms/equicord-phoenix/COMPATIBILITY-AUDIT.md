@@ -99,8 +99,9 @@ Completed in this branch:
 3. Extracted immutable folder CRUD, ordering, single/bulk move, and entry reorder operations into `core/folders.ts`.
 4. Extracted URL hashing, cache-budget parsing, metadata validation, legacy URL indexing, and LRU eviction planning into `core/media-cache.ts`.
 5. Extracted tolerant GIPHY response parsing, canonical share URL checks, and HTTPS analytics URL checks into `core/giphy.ts`.
-6. Documented backup, folder-operation, cache, and GIPHY compatibility behavior and a manual regression matrix in `core/README.md`.
-7. Recorded the host-coupled surface, persistent keys, migration invariants, and feature parity requirements in this audit.
+6. Added `core/index.ts` as the shared import surface.
+7. Documented backup, folder-operation, cache, and GIPHY compatibility behavior and a manual regression matrix in `core/README.md`.
+8. Recorded the host-coupled surface, persistent keys, migration invariants, and feature parity requirements in this audit.
 
 Still pending:
 
