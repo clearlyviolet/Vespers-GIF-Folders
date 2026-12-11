@@ -21,7 +21,7 @@ Import the host-independent surface from `index.ts`. The individual modules can 
 - `giphy.ts`: tolerant GIPHY page parsing, result typing, canonical share-link
   validation, and HTTPS-only GIPHY analytics URL validation.
 - `persistence.ts`: stable storage-key identifiers copied from the current edition
-  and a pure selector that preserves current/v2/v1/default library migration precedence.
+  and a pure selector that preserves current/v2/v1/default library migration precedence, including the empty-current-key edge case.
 
 
 ## Running the regression suite
