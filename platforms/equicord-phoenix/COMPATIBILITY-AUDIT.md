@@ -1,0 +1,102 @@
+# Phoenix compatibility audit: Vesper source baseline
+
+Date: 2026-12-11
+Branch: `phoenix-port`
+Audited source: current Vesper Vencord-compatible implementation in `platforms/vencord/userplugins/gifFolders/`
+
+## Executive result
+
+The current plugin is not portable to Phoenix by changing import paths or packaging. It is a Vencord-style TypeScript/React plugin whose host integration is spread across the renderer entry point and an Electron main-process helper. Phoenix needs a separate implementation against its own plugin/runtime contract.
+
+The upstream Equicord status update dated 2026-12-05 says the Phoenix plugin APIs are still being built and that more plugins are being ported. The public Equicord repository README says the Phoenix rewrite will replace the current codebase. No public, stable Phoenix third-party plugin SDK/API contract was identified during this audit.
+
+References:
+- https://equicord.org/news/phoenix-status-update
+- https://equicord.org/news/phoenix-progress
+- https://github.com/Equicord/Equicord
+
+## Current host-coupled surface
+
+| Current dependency | Vesper usage | Phoenix port requirement |
+| --- | --- | --- |
+| `@api/ChatButtons` | Adds/removes the GIF Folders chat-bar button | Phoenix-supported composer/chat toolbar extension |
+| `@api/ContextMenu` | Patches message, image, and video context menus | Phoenix-supported context-action registration |
+| `@api/DataStore` | Persists library, ordering, cache metadata, and UI state | Supported durable key/value or database storage |
+| `@api/Settings` and `@utils/types` | Plugin settings and registration | Phoenix plugin manifest, settings schema, lifecycle |
+| `@components/*`, `@webpack/common` | React UI, modal, menus, toast, input components | Phoenix UI toolkit/component lifecycle |
+| `@utils/discord` | Current channel, compose/insert, send message | Supported channel/composer/send APIs |
+| `@webpack` discovery | Looks up reply state, user settings, ReactDOM | Explicit public APIs; avoid private module discovery |
+| Browser renderer APIs | Fetch, Blob URLs, media previews, DOM measurements | Supported media/network/rendering APIs |
+| Electron `BrowserWindow`, `dialog`, Node `fs`, `http`, `https` in `native.ts` | Download/cache media and native folder export/import | Phoenix-supported native bridge or user-mediated file APIs |
+
+## Persistent data contract to preserve
+
+The existing folder library is stored under:
+
+- `GifFolders_data_v3`: `Record<string, GifEntry[]>`
+- `GifFolders_folder_order_v1`: explicit folder order
+
+Each current `GifEntry` has:
+- `id: string`
+- `shareSrc: string` (canonical link intended to be shared/sent)
+- `mediaSrc: string` (resolved media asset used for preview/cache)
+- `name: string`
+- `addedAt: number`
+
+Older library keys that must remain readable:
+- `GifFolders_data_v2`: entries using the older `src` / `originalSrc` shape
+- `GifFolders_data`: oldest folder-to-URL-array shape
+
+Media cache records are separate from the library:
+- Current metadata prefix: `GifFolders_media_meta_v2:`
+- Current binary data prefix: `GifFolders_media_data_v2:`
+- Previous metadata/data prefixes: `GifFolders_media_meta_v1:`, `GifFolders_media_data_v1:`
+- Older legacy entry prefix: `GifFolders_media_cache_entry_v1:`
+- Older single-blob key: `GifFolders_media_cache_v2`
+
+Other persisted UI state:
+- `GifFolders_remembered_width_v1`
+- `GifFolders_remembered_height_v1`
+- `GifFolders_remembered_grid_content_height_v1`
+- `GifFolders_remembered_folder_v1`
+
+**Migration invariant:** Phoenix must not overwrite or delete legacy keys until it has successfully read, validated, written, and re-read the Phoenix representation. The existing JSON backup/restore format remains the cross-client interchange format. Cache migration can be lazy and recoverable; library migration must be lossless.
+
+## Feature parity checklist
+
+| Feature | Legacy implementation surface | Phoenix acceptance test |
+| --- | --- | --- |
+| Folder CRUD and ordering | DataStore + React manager | Create/rename/reorder/delete; restart and verify |
+| Save from message/image/video | Context menu patches | Save each supported media type |
+| Favorites import | Private Discord user-settings lookup | Import only through an exposed supported API; otherwise clearly report unsupported |
+| Media preview/cache | Fetch, Blob URLs, DataStore, native helper | Preview, cache, eviction, restart, expired source fallback |
+| Bulk move/delete | Manager UI + library operations | Multi-select and verify no unrelated entries change |
+| Duplicate detection | URL/file/frame comparison | Same URL, same bytes, and decoded-frame cases |
+| JSON backup/restore | File input/output + serializer | Round-trip full library, including large and missing media |
+| Folder media export/import | Electron directory picker + filesystem | Export hierarchy and import it without path traversal |
+| GIPHY | Direct HTTP requests and preview/send flow | Search, pagination, preview, send, and key override |
+| Send/reply behavior | Current channel/send APIs + private pending-reply lookup | Send to active channel; reply behavior only if Phoenix exposes it |
+| Settings and localization | Vencord settings + `tr()` | PT-BR/EN, icon, cache, grid, preview and animation settings |
+| Lifecycle/shortcut | Plugin start/stop + window key listener | Repeated enable/disable without leaked listeners, URLs, or modal state |
+
+## Security and reliability requirements for the new adapter
+
+- Accept only `http:` and `https:` media URLs; reject other protocols.
+- Keep redirect and byte-size limits for downloads.
+- Never trust imported folder names as filesystem paths; normalize and constrain writes to the user-selected export directory.
+- Validate imported JSON shape before changing persisted data.
+- Treat GIPHY API keys as client-visible values, not secrets.
+- Revoke generated object URLs and release media resources on shutdown.
+- Do not depend on undocumented/private Discord stores for required functionality.
+- Keep cache eviction separate from saved library entries; evicting a cached blob must never delete a saved GIF.
+
+## Work that can proceed before Phoenix APIs are public
+
+1. Build host-independent tests for the existing JSON schema and migration fixtures.
+2. Document and isolate folder/library operations from React and DataStore.
+3. Define adapter interfaces from observed Vesper requirements, without inventing Phoenix method names.
+4. Prepare a Phoenix smoke-test checklist and feature parity matrix.
+
+## Work intentionally blocked
+
+Do not write a speculative `definePlugin` equivalent, Rust trait, event hook, IPC method, or UI API. The actual Phoenix contract must come from the upstream source/SDK. Once it is public, pin its exact revision and replace this audit's pending adapter requirements with verified API calls.
