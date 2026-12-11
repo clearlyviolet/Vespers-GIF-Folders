@@ -23,7 +23,8 @@ Import the host-independent surface from `index.ts`. The individual modules can 
 - `persistence.ts`: stable storage-key identifiers copied from the current edition
   and a pure selector that preserves current/v2/v1/default library migration precedence, including the empty-current-key edge case.
 - `backup.ts`: pure construction of the established v2 JSON backup entry and envelope,
-  including optional embedded data URLs and safe handling of special folder names.
+  plus non-mutating folder-import planning with regenerated IDs, import-time timestamps,
+  legacy URL compatibility, and same-folder duplicate checks.
 
 
 ## Running the regression suite
@@ -39,7 +40,7 @@ tsx --test platforms/equicord-phoenix/core/core.test.ts
 The suite covers backup parsing, legacy entry compatibility, duplicate semantics,
 immutable folder operations, prototype-key folder names, cache hashing/budgets/
 eviction, hash collisions, GIPHY parsing and URL validation, legacy cache
-migration safety gates, persistence-key/migration precedence, and v2 backup construction. It does not
+migration safety gates, persistence-key/migration precedence, v2 backup construction, and backup-import planning. It does not
 exercise Phoenix integration or actual persistent storage, which remain
 host-adapter responsibilities.
 
