@@ -52,7 +52,7 @@ Progress: **in progress**. The first host-independent module is committed at `pl
 - [x] Extract GIPHY response parsing, pagination normalization, canonical share URL validation, and analytics URL validation.
 - [x] Document backup, folder-operation, cache, and GIPHY regression cases in `platforms/equicord-phoenix/core/README.md`.
 - [ ] Add executable tests once a lightweight test harness is established for this source-only repository.
-- [ ] Extract binary cache conversion/migration orchestration.
+- [x] Extract pure legacy cache migration decisions: data-URL header parsing, metadata normalization, migration metadata construction, collision-safe source resolution, and the legacy-deletion safety gate.\n- [ ] Keep binary decoding, Blob creation, storage transactions, concurrency, and migration scheduling in the eventual Phoenix host adapter.
 - [ ] Keep platform adapters responsible for persistence and UI integration.
 
 ### Phase 2 - Phoenix adapter and UI
