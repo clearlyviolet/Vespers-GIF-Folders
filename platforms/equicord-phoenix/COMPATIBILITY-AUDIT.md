@@ -101,11 +101,13 @@ Completed in this branch:
 5. Extracted tolerant GIPHY response parsing, canonical share URL checks, and HTTPS analytics URL checks into `core/giphy.ts`.
 6. Extracted host-independent legacy cache data-URL parsing, metadata normalization, migration metadata construction, unambiguous source resolution, and the legacy-deletion safety gate into `core/media-cache-migration.ts`.
 7. Added `core/index.ts` as the shared import surface.
-8. Documented backup, folder-operation, cache, GIPHY, and legacy-cache-migration compatibility behavior and a manual regression matrix in `core/README.md`.
-9. Recorded the host-coupled surface, persistent keys, migration invariants, and feature parity requirements in this audit.
+8. Added `core/core.test.ts` with 12 executable regression tests; all 12 pass in the local Equicord development workspace.
+9. Fixed a prototype-key folder-name bug found by the new tests (`constructor` and `__proto__` are now handled as ordinary names).
+10. Documented the regression suite command and coverage in `core/README.md`.
+11. Recorded the host-coupled surface, persistent keys, migration invariants, and feature parity requirements in this audit.
 Still pending:
 
-1. Add executable tests once the repository's test/build harness for this isolated core is selected.
+1. Expand automated tests for edge cases and add CI wiring when the project chooses a repository-level test harness.
 2. Keep binary decoding, Blob creation, storage transactions, concurrency, migration scheduling, and actual deletion in the host adapter; the pure migration decisions are now extracted.
 3. Wire the extracted core into platform editions only after regression tests can verify behavior is unchanged.
 
