@@ -6,7 +6,7 @@
  * Blob conversion, streaming, and file writing remain host responsibilities.
  */
 
-import type { VesperGifEntry } from "./library";
+import { hasShareUrlDuplicate, readImportedGif, type VesperGifEntry } from "./library";
 
 export const VESPER_BACKUP_TYPE = "GifFoldersExport";
 export const VESPER_BACKUP_VERSION = 2 as const;
@@ -65,4 +65,58 @@ export function createVesperBackupEnvelope(
         exportedAt,
         folders: copiedFolders
     };
+}
+
+export interface PlannedVesperBackupImport {
+    entry: VesperGifEntry;
+    /** Untrusted data URL candidate; the host must decode and size-check it before caching. */
+    dataUrl?: string;
+}
+
+export interface VesperBackupFolderImportPlan {
+    additions: PlannedVesperBackupImport[];
+    skippedDuplicates: number;
+}
+
+/**
+ * Plan one folder import without mutating the destination library.
+ * This preserves the current importer behavior: duplicate share URLs are
+ * skipped within the destination folder, IDs are regenerated, and addedAt is
+ * assigned at import time rather than trusted from the backup.
+ */
+export function planVesperBackupFolderImport(
+    existing: readonly VesperGifEntry[],
+    rawEntries: readonly unknown[],
+    createId: () => string,
+    fallbackName: (shareSrc: string, mediaSrc: string) => string,
+    now: () => number
+): VesperBackupFolderImportPlan {
+    const accepted: VesperGifEntry[] = [];
+    const additions: PlannedVesperBackupImport[] = [];
+    let skippedDuplicates = 0;
+
+    for (const raw of rawEntries) {
+        const imported = readImportedGif(raw, fallbackName);
+        if (!imported) continue;
+
+        if (hasShareUrlDuplicate([...existing, ...accepted], imported.shareSrc)) {
+            skippedDuplicates++;
+            continue;
+        }
+
+        const entry: VesperGifEntry = {
+            id: createId(),
+            shareSrc: imported.shareSrc,
+            mediaSrc: imported.mediaSrc,
+            name: imported.name,
+            addedAt: now()
+        };
+        accepted.push(entry);
+        additions.push({
+            entry,
+            ...(imported.dataUrl ? { dataUrl: imported.dataUrl } : {})
+        });
+    }
+
+    return { additions, skippedDuplicates };
 }
