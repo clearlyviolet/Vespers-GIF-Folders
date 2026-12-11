@@ -15,6 +15,9 @@ Import the host-independent surface from `index.ts`. The individual modules can 
   operations. Persistence, notifications, cache cleanup, and UI remain host duties.
 - `media-cache.ts`: current/legacy URL hashes, defensive cache-budget parsing,
   cache-metadata validation, legacy URL indexing, and a pure LRU eviction plan.
+- `media-cache-migration.ts`: safe data-URL header parsing, legacy metadata
+  normalization, migration metadata construction, unambiguous source resolution,
+  and the deletion safety gate. Base64 decoding and storage remain host duties.
 - `giphy.ts`: tolerant GIPHY page parsing, result typing, canonical share-link
   validation, and HTTPS-only GIPHY analytics URL validation.
 
@@ -83,6 +86,18 @@ Import the host-independent surface from `index.ts`. The individual modules can 
 - Chat sending accepts only HTTPS links on `giphy.com` or `www.giphy.com`.
 - Analytics accepts only HTTPS GIPHY hosts and rejects lookalike domains.
 - Invalid analytics URLs return null and never interrupt browsing/sending.
+
+
+## Legacy media-cache migration regression cases
+
+- Non-string values, missing commas, non-base64 data URLs, and empty payloads are rejected.
+- Data URL MIME types are retained; an empty MIME type falls back to application/octet-stream.
+- Legacy timestamps are accepted only when finite; invalid values use the supplied fallback.
+- An explicit legacy `loopsForever: false` is preserved rather than replaced by detection.
+- Invalid, zero, fractional, or unsafe-integer payload sizes cannot produce cache metadata.
+- Missing and ambiguous legacy URL hashes are never resolved by guessing.
+- Legacy records are eligible for deletion only after destination write, read-back verification, current-run confirmation, and successful library loading.
+- Base64 decoding, per-file size enforcement, Blob construction, storage transactions, yielding, concurrency, and actual deletion remain host responsibilities.
 
 These cases are a porting checklist, not a claim that a Phoenix adapter or an
 installable Phoenix build exists yet.
