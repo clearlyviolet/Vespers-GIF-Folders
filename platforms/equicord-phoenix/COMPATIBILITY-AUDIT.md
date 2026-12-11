@@ -98,11 +98,11 @@ Completed in this branch:
 2. Extracted portable library types, tolerant backup inspection, legacy entry normalization, and duplicate checks into `core/library.ts`.
 3. Extracted immutable folder CRUD, ordering, single/bulk move, and entry reorder operations into `core/folders.ts`.
 4. Extracted URL hashing, cache-budget parsing, metadata validation, legacy URL indexing, and LRU eviction planning into `core/media-cache.ts`.
-5. Extracted tolerant GIPHY response parsing, canonical share URL checks, and HTTPS analytics URL checks into `core/giphy.ts`.\n6. Extracted host-independent legacy cache data-URL parsing, metadata normalization, migration metadata construction, unambiguous source resolution, and the legacy-deletion safety gate into `core/media-cache-migration.ts`.\n7. Exported the complete core through `core/index.ts`.
-6. Added `core/index.ts` as the shared import surface.
-7. Documented backup, folder-operation, cache, and GIPHY compatibility behavior and a manual regression matrix in `core/README.md`.
-8. Recorded the host-coupled surface, persistent keys, migration invariants, and feature parity requirements in this audit.
-
+5. Extracted tolerant GIPHY response parsing, canonical share URL checks, and HTTPS analytics URL checks into `core/giphy.ts`.
+6. Extracted host-independent legacy cache data-URL parsing, metadata normalization, migration metadata construction, unambiguous source resolution, and the legacy-deletion safety gate into `core/media-cache-migration.ts`.
+7. Added `core/index.ts` as the shared import surface.
+8. Documented backup, folder-operation, cache, GIPHY, and legacy-cache-migration compatibility behavior and a manual regression matrix in `core/README.md`.
+9. Recorded the host-coupled surface, persistent keys, migration invariants, and feature parity requirements in this audit.
 Still pending:
 
 1. Add executable tests once the repository's test/build harness for this isolated core is selected.
