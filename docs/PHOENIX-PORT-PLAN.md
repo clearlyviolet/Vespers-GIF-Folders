@@ -52,11 +52,11 @@ Progress: **in progress**. The first host-independent module is committed at `pl
 - [x] Extract GIPHY response parsing, pagination normalization, canonical share URL validation, and analytics URL validation.
 - [x] Document backup, folder-operation, cache, and GIPHY regression cases in `platforms/equicord-phoenix/core/README.md`.
 - [x] Add a committed automated regression suite; all 13 tests pass locally.\n- [x] Run strict TypeScript checks for the extracted core and test suite.
-- [x] Extract pure legacy cache migration decisions: data-URL header parsing, metadata normalization, migration metadata construction, collision-safe source resolution, and the legacy-deletion safety gate.
+- [x] Extract pure legacy cache migration decisions: data-URL header parsing, metadata normalization, migration metadata construction, collision-safe source resolution, legacy index reconciliation, orphan-record cleanup planning, and the legacy-deletion safety gate.
 - [x] Extract stable storage identifiers and pure current/v2/v1/default library-source precedence into `core/persistence.ts`; preserve existing key names and migration order.\n- [ ] Keep binary decoding, Blob creation, storage transactions, concurrency, and migration scheduling in the eventual Phoenix host adapter.
 - [ ] Keep platform adapters responsible for persistence and UI integration.
 
-The portable core now has 15 passing automated tests, and both the core and test suite pass strict TypeScript checks in the local Equicord development workspace. Actual storage I/O, binary migration, and Phoenix integration remain unimplemented until the host API is verifiable.\n\n### Phase 2 - Phoenix adapter and UI
+The portable core now has 29 passing automated tests, and both the core and test suite pass strict TypeScript checks in the local Equicord development workspace. Actual storage I/O, binary migration, and Phoenix integration remain unimplemented until the host API is verifiable.\n\n### Phase 2 - Phoenix adapter and UI
 - Implement Phoenix lifecycle and settings integration.
 - Implement local persistence and media-cache access using supported APIs only.
 - Rebuild the manager UI using the Phoenix-supported UI framework.
@@ -122,16 +122,17 @@ Fontes oficiais:
 
 ### Fase 1 - Separação da lógica reutilizável
 - [x] Extrair modelos de dados, operações de pastas, validação de importação/exportação, comparação de duplicatas e tratamento das respostas GIPHY do código específico de React/Discord.
-- [x] Criar 13 testes automatizados para compatibilidade dos backups, pastas, cache, GIPHY, migração e persistência; todos passam.
+- [x] Criar 29 testes automatizados para compatibilidade dos backups, pastas, cache, GIPHY, migração e persistência; todos passam.
 - [x] Verificar o núcleo e a suíte de testes com TypeScript em modo estrito.
 - [x] Centralizar as chaves de armazenamento existentes e preservar a prioridade de migração atual/v2/v1/padrão.
 - [x] Extrair a construção do backup JSON v2 sem dependências de host.
 - [x] Extrair o planejamento puro de importação por pasta, sem alterar a biblioteca original.
 - [x] Extrair a construção pura do formato JSON de backup v2, incluindo entradas, envelope, mídia incorporada opcional e nomes de pasta especiais.
 - [x] Extrair o planejamento de importação por pasta, preservando URLs legadas, IDs novos, data de importação e deduplicação sem mutar a biblioteca.
+- [x] Extrair o planejamento de reconcilia??uo do ??ndice do cache legado, incluindo pares de metadados/dados, hashes amb??guos e limpeza segura de registros ??rfuos.
 - [ ] Manter os adaptadores de plataforma responsáveis pela persistência e integração da interface.
 
-O núcleo portátil agora tem 27 testes automatizados aprovados. A integração real com armazenamento, migração binária e Phoenix continua pendente até que as APIs do host possam ser verificadas.
+O núcleo portátil agora tem 29 testes automatizados aprovados. A integração real com armazenamento, migração binária e Phoenix continua pendente até que as APIs do host possam ser verificadas.
 
 - [x] Extrair um leitor incremental de valores JSON para backups grandes, com suporte a UTF-8 fragmentado e estruturas aninhadas.
 - [x] Extrair um parser incremental do envelope de backup, entregando cada entrada ao adaptador sem carregar a biblioteca inteira na memória.

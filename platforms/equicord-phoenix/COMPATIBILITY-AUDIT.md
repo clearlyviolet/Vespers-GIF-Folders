@@ -109,17 +109,18 @@ Completed in this branch:
 5. Extracted tolerant GIPHY response parsing, canonical share URL checks, and HTTPS analytics URL checks into `core/giphy.ts`.
 6. Extracted host-independent legacy cache data-URL parsing, metadata normalization, migration metadata construction, unambiguous source resolution, and the legacy-deletion safety gate into `core/media-cache-migration.ts`.
 7. Added `core/index.ts` as the shared import surface.
-8. Added `core/core.test.ts` with 27 executable regression tests; all 27 pass in the local Equicord development workspace, with strict TypeScript checks passing for the core and tests.
+8. Added `core/core.test.ts` with 29 executable regression tests; all 29 pass in the local Equicord development workspace, with strict TypeScript checks passing for the core and tests.
 9. Fixed a prototype-key folder-name bug found by the tests (`constructor` and `__proto__` are now handled as ordinary names).
 10. Documented the regression suite command and coverage in `core/README.md`.
 11. Recorded the host-coupled surface, persistent keys, migration invariants, and feature parity requirements in this audit.
 12. Centralized existing storage identifiers and extracted pure library-source precedence into `core/persistence.ts`; regression tests cover current, v2, v1, and default selection.
-13. Extracted construction of the existing v2 JSON backup entry/envelope into `core/backup.ts`, preserving field shape, optional embedded data URLs, folder order, and special folder names.
-14. Extracted non-mutating backup-folder import planning, preserving legacy URL normalization, regenerated IDs, import-time timestamps, optional data URL handoff, and same-folder duplicate behavior.
-15. Extracted a host-independent incremental JSON stream reader with split-chunk UTF-8 handling, nested value scanning, delimiter/string escape handling, and malformed/truncated input checks.
-16. Added a streaming backup-envelope parser that preserves unknown-root-property tolerance, skips non-array folder values, rejects duplicate/missing folders properties, and hands entries to host callbacks one at a time. Host callbacks own normalization, deduplication, persistence, and partial-import policy.
-17. Added a streaming import planner that normalizes one entry at a time, preserves folder-local duplicate behavior and empty folders, safely handles special folder names, and returns accepted entries if a later parse error interrupts the stream.
-18. Added a streaming v2 JSON export generator that serializes one entry at a time, preserves folder/entry order and special folder names, and delegates media embedding and file writing to the host.
+13. Extracted pure reconciliation of legacy cache index records, including paired v1 metadata/data records, data-URL entries, ambiguous hashes, orphan cleanup, and already-converted records.
+14. Extracted construction of the existing v2 JSON backup entry/envelope into `core/backup.ts`, preserving field shape, optional embedded data URLs, folder order, and special folder names.
+15. Extracted non-mutating backup-folder import planning, preserving legacy URL normalization, regenerated IDs, import-time timestamps, optional data URL handoff, and same-folder duplicate behavior.
+16. Extracted a host-independent incremental JSON stream reader with split-chunk UTF-8 handling, nested value scanning, delimiter/string escape handling, and malformed/truncated input checks.
+17. Added a streaming backup-envelope parser that preserves unknown-root-property tolerance, skips non-array folder values, rejects duplicate/missing folders properties, and hands entries to host callbacks one at a time. Host callbacks own normalization, deduplication, persistence, and partial-import policy.
+18. Added a streaming import planner that normalizes one entry at a time, preserves folder-local duplicate behavior and empty folders, safely handles special folder names, and returns accepted entries if a later parse error interrupts the stream.
+19. Added a streaming v2 JSON export generator that serializes one entry at a time, preserves folder/entry order and special folder names, and delegates media embedding and file writing to the host.
 Still pending:
 
 1. Expand automated tests for edge cases and add CI wiring when the project chooses a repository-level test harness.

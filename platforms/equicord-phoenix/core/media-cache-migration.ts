@@ -5,7 +5,7 @@
  * scheduling, and deletion remain responsibilities of the host adapter.
  */
 
-import type { VesperMediaCacheEntry } from "./media-cache";
+import { hashMediaUrl, type VesperMediaCacheEntry } from "./media-cache";
 
 export interface VesperLegacyDataUrl {
     mimeType: string;
@@ -121,4 +121,93 @@ export function canDeleteLegacyCacheSource(gate: VesperLegacyCacheDeletionGate):
         && gate.readbackVerified
         && gate.migrationStillCurrent
         && gate.libraryLoaded;
+}
+
+
+export type VesperLegacyCacheKind = "v1" | "dataurl";
+
+export interface VesperPendingLegacyCacheEntry {
+    oldKey: string;
+    kinds: VesperLegacyCacheKind[];
+    key: string;
+    src: string;
+}
+
+export interface VesperLegacyCacheIndexInput {
+    metadataIds: readonly string[];
+    dataIds: readonly string[];
+    dataUrlIds: readonly string[];
+    sourceByOldKey: ReadonlyMap<string, string | null>;
+    currentCacheKeys: ReadonlySet<string>;
+    foldersLoaded: boolean;
+    metadataPrefix: string;
+    dataPrefix: string;
+    dataUrlPrefix: string;
+    hashCurrent: (src: string) => string;
+}
+
+export interface VesperLegacyCacheIndexPlan {
+    pending: VesperPendingLegacyCacheEntry[];
+    removableRecordKeys: string[];
+    orphanedV1Ids: string[];
+}
+
+/**
+ * Reproduces the legacy loader's index reconciliation without storage I/O.
+ * A v1 metadata/data pair is usable only when both halves exist. Old hashes
+ * must resolve to exactly one saved media URL; ambiguous hashes are never
+ * assigned to an arbitrary entry. Unreferenced records are retained until the
+ * library itself has loaded successfully, while already-converted copies may
+ * always have their redundant legacy records removed.
+ */
+export function planLegacyCacheIndexMigration(
+    input: VesperLegacyCacheIndexInput
+): VesperLegacyCacheIndexPlan {
+    const metadataIds = new Set(input.metadataIds);
+    const dataIds = new Set(input.dataIds);
+    const oldKinds = new Map<string, VesperLegacyCacheKind[]>();
+
+    for (const id of metadataIds) {
+        if (dataIds.has(id)) oldKinds.set(id, ["v1"]);
+    }
+    for (const id of input.dataUrlIds) {
+        oldKinds.set(id, [...(oldKinds.get(id) ?? []), "dataurl"]);
+    }
+
+    const orphanedV1Ids = [...new Set([...metadataIds, ...dataIds])]
+        .filter(id => !oldKinds.get(id)?.includes("v1"));
+    const pending: VesperPendingLegacyCacheEntry[] = [];
+    const removableRecordKeys: string[] = [];
+
+    for (const [oldKey, kinds] of oldKinds) {
+        const source = resolveLegacyCacheSource(oldKey, input.sourceByOldKey);
+        const oldRecords = kinds.flatMap(kind => kind === "v1"
+            ? [input.metadataPrefix + oldKey, input.dataPrefix + oldKey]
+            : [input.dataUrlPrefix + oldKey]);
+
+        if (!source) {
+            if (input.foldersLoaded) removableRecordKeys.push(...oldRecords);
+            continue;
+        }
+
+        const key = hashMediaUrl(source);
+        if (input.currentCacheKeys.has(key)) {
+            removableRecordKeys.push(...oldRecords);
+            continue;
+        }
+
+        pending.push({ oldKey, kinds: [...kinds], key, src: source });
+    }
+
+    if (input.foldersLoaded) {
+        for (const id of orphanedV1Ids) {
+            removableRecordKeys.push(input.metadataPrefix + id, input.dataPrefix + id);
+        }
+    }
+
+    return {
+        pending,
+        removableRecordKeys: [...new Set(removableRecordKeys)],
+        orphanedV1Ids
+    };
 }

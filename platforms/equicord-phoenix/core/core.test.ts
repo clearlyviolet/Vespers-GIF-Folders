@@ -36,6 +36,7 @@ import {
     createMigratedCacheMetadata,
     normalizeLegacyCacheMetadata,
     resolveLegacyCacheSource,
+    planLegacyCacheIndexMigration,
     splitLegacyDataUrl
 } from "./media-cache-migration";
 
@@ -533,4 +534,57 @@ test("streaming backup export rejects invalid timestamps and propagates media ca
     await assert.rejects(async () => {
         for await (const _chunk of stream.chunks) { /* consume */ }
     }, /cache read failed/);
+});
+
+
+test("legacy cache index planning preserves collision and cleanup rules", () => {
+    const source = "https://media.example/legacy.gif";
+    const convertedSource = "https://media.example/already-converted.gif";
+    const plan = planLegacyCacheIndexMigration({
+        metadataIds: ["paired", "converted", "orphan-meta"],
+        dataIds: ["paired", "converted", "orphan-data"],
+        dataUrlIds: ["paired", "ambiguous"],
+        sourceByOldKey: new Map([
+            ["paired", source],
+            ["converted", convertedSource],
+            ["ambiguous", null]
+        ]),
+        currentCacheKeys: new Set([hashMediaUrl(convertedSource)]),
+        foldersLoaded: true,
+        metadataPrefix: "meta:",
+        dataPrefix: "data:",
+        dataUrlPrefix: "url:",
+        hashCurrent: hashMediaUrl
+    });
+
+    assert.deepEqual(plan.pending, [{
+        oldKey: "paired",
+        kinds: ["v1", "dataurl"],
+        key: hashMediaUrl(source),
+        src: source
+    }]);
+    assert.deepEqual(plan.orphanedV1Ids, ["orphan-meta", "orphan-data"]);
+    assert.deepEqual(plan.removableRecordKeys.sort(), [
+        "meta:converted", "data:converted", "meta:orphan-data",
+        "data:orphan-data", "meta:orphan-meta", "data:orphan-meta", "url:ambiguous"
+    ].sort());
+});
+
+test("legacy cache index planning retains unreferenced data until library load", () => {
+    const plan = planLegacyCacheIndexMigration({
+        metadataIds: ["half"],
+        dataIds: [],
+        dataUrlIds: ["unused"],
+        sourceByOldKey: new Map([["unused", null]]),
+        currentCacheKeys: new Set(),
+        foldersLoaded: false,
+        metadataPrefix: "meta:",
+        dataPrefix: "data:",
+        dataUrlPrefix: "url:",
+        hashCurrent: hashMediaUrl
+    });
+
+    assert.deepEqual(plan.pending, []);
+    assert.deepEqual(plan.orphanedV1Ids, ["half"]);
+    assert.deepEqual(plan.removableRecordKeys, []);
 });
