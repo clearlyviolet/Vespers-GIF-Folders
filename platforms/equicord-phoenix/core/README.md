@@ -9,6 +9,8 @@ Discord internals, React, Electron, or any Equicord/Vencord module.
   normalization, and duplicate checks.
 - `folders.ts`: immutable folder creation/rename/delete/reorder and entry move/reorder
   operations. Persistence, notifications, cache cleanup, and UI remain host duties.
+- `media-cache.ts`: current/legacy URL hashes, defensive cache-budget parsing,
+  cache-metadata validation, legacy URL indexing, and a pure LRU eviction plan.
 
 ## Compatibility rules captured
 
@@ -52,6 +54,18 @@ Discord internals, React, Electron, or any Equicord/Vencord module.
 - Bulk moves skip missing IDs and destination duplicates while preserving selection order.
 - Reordering an entry shifts the intervening entries and leaves other folders untouched.
 - No operation mutates the input state; the host persists only the returned state.
+
+## Media-cache regression cases
+
+- Current URL hash matches the existing two-accumulator v2 algorithm.
+- Legacy URL hash matches the previous 32-bit algorithm.
+- Cache budget accepts positive MiB values and the explicit unlimited option.
+- Invalid, zero, negative, NaN, and infinite numeric settings fall back to 2 GiB.
+- Pinned plugin-created media is excluded from the budget and never evicted.
+- Ordinary entries are selected oldest-first until the incoming bytes fit.
+- The eviction planner never mutates its input metadata map.
+- Missing or ambiguous legacy hash collisions are represented as null and must not be migrated by guessing.
+- Metadata with invalid size, timestamp, MIME type, or flags is rejected.
 
 These cases are a porting checklist, not a claim that a Phoenix adapter or an
 installable Phoenix build exists yet.
