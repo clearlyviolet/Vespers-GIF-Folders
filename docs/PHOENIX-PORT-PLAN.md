@@ -56,7 +56,7 @@ Progress: **in progress**. The first host-independent module is committed at `pl
 - [x] Extract stable storage identifiers and pure current/v2/v1/default library-source precedence into `core/persistence.ts`; preserve existing key names and migration order.\n- [ ] Keep binary decoding, Blob creation, storage transactions, concurrency, and migration scheduling in the eventual Phoenix host adapter.
 - [ ] Keep platform adapters responsible for persistence and UI integration.
 
-The portable core now has 14 passing automated tests, and both the core and test suite pass strict TypeScript checks in the local Equicord development workspace. Actual storage I/O, binary migration, and Phoenix integration remain unimplemented until the host API is verifiable.\n\n### Phase 2 - Phoenix adapter and UI
+The portable core now has 15 passing automated tests, and both the core and test suite pass strict TypeScript checks in the local Equicord development workspace. Actual storage I/O, binary migration, and Phoenix integration remain unimplemented until the host API is verifiable.\n\n### Phase 2 - Phoenix adapter and UI
 - Implement Phoenix lifecycle and settings integration.
 - Implement local persistence and media-cache access using supported APIs only.
 - Rebuild the manager UI using the Phoenix-supported UI framework.
@@ -126,10 +126,12 @@ Fontes oficiais:
 - [x] Verificar o núcleo e a suíte de testes com TypeScript em modo estrito.
 - [x] Centralizar as chaves de armazenamento existentes e preservar a prioridade de migração atual/v2/v1/padrão.
 - [x] Extrair a construção do backup JSON v2 sem dependências de host.
+- [x] Extrair o planejamento puro de importação por pasta, sem alterar a biblioteca original.
 - [x] Extrair a construção pura do formato JSON de backup v2, incluindo entradas, envelope, mídia incorporada opcional e nomes de pasta especiais.
+- [x] Extrair o planejamento de importação por pasta, preservando URLs legadas, IDs novos, data de importação e deduplicação sem mutar a biblioteca.
 - [ ] Manter os adaptadores de plataforma responsáveis pela persistência e integração da interface.
 
-O núcleo portátil agora tem 14 testes automatizados aprovados. A integração real com armazenamento, migração binária e Phoenix continua pendente até que as APIs do host possam ser verificadas.
+O núcleo portátil agora tem 15 testes automatizados aprovados. A integração real com armazenamento, migração binária e Phoenix continua pendente até que as APIs do host possam ser verificadas.
 
 ### Fase 2 - Adaptador e interface Phoenix
 - Implementar integração com o ciclo de vida e as configurações do Phoenix.
