@@ -1,0 +1,29 @@
+# Vesper for Equicord Phoenix
+
+This directory is reserved for the Phoenix-specific integration. It intentionally contains no legacy Vencord/React plugin entry point.
+
+## Current state
+
+The port is blocked on the public Phoenix plugin SDK/API. Equicord's public update dated 2026-12-05 says plugin APIs are still being built and more plugins are being ported. Do not treat this directory as an installable plugin yet.
+
+See [the port plan](../../docs/PHOENIX-PORT-PLAN.md).
+
+## Planned layout
+
+Once the upstream SDK is available, keep the host-specific integration here:
+
+- `plugin/`: Phoenix plugin registration and lifecycle.
+- `adapters/storage`: Vesper library persistence and media cache.
+- `adapters/ui`: manager, settings, dialogs, and notifications.
+- `adapters/discord`: message/media context actions and chat sending.
+- `tests/`: schema compatibility, backup/restore, and migration tests.
+
+Reusable, host-independent folder/data logic should live outside this directory so the existing Equicord Legacy, Vencord, and Kittycord editions can continue to use it without depending on Phoenix APIs.
+
+## Acceptance gate
+
+A Phoenix build is only considered compatible after it:
+1. Compiles against a pinned, public Phoenix/Equicord SDK revision.
+2. Loads and unloads cleanly in a real Phoenix client.
+3. Reads existing Vesper library data without destructive migration.
+4. Passes the feature and regression checklist in the port plan.
