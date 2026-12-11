@@ -1,0 +1,211 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+    hasMediaOrShareDuplicate,
+    hasShareUrlDuplicate,
+    inspectVesperBackup,
+    readImportedGif
+} from "./library";
+import {
+    createFolder,
+    deleteFolder,
+    moveEntries,
+    moveEntry,
+    orderedFolderNames,
+    renameFolder,
+    reorderEntry,
+    reorderFolders
+} from "./folders";
+import {
+    DEFAULT_MAX_TOTAL_CACHE_BYTES,
+    hashLegacyMediaUrl,
+    hashMediaUrl,
+    indexLegacyMediaUrls,
+    isVesperMediaCacheEntry,
+    parseCacheBudget,
+    planMediaCacheEviction
+} from "./media-cache";
+import {
+    getGiphyAnalyticsUrl,
+    isGiphyShareUrl,
+    readGiphyPage
+} from "./giphy";
+import {
+    canDeleteLegacyCacheSource,
+    createMigratedCacheMetadata,
+    normalizeLegacyCacheMetadata,
+    resolveLegacyCacheSource,
+    splitLegacyDataUrl
+} from "./media-cache-migration";
+
+const gif = (id: string, shareSrc = `https://giphy.com/gifs/${id}`) => ({
+    id,
+    shareSrc,
+    mediaSrc: `https://media.giphy.com/${id}.gif`,
+    name: id,
+    addedAt: 1
+});
+
+test("backup inspection tolerates old envelopes and skips malformed folders", () => {
+    assert.deepEqual(inspectVesperBackup({
+        folders: { A: [1, 2], Broken: null, B: [] },
+        extra: true
+    }), { folderNames: ["A", "B"], entryCount: 2 });
+    assert.equal(inspectVesperBackup(null), null);
+    assert.equal(inspectVesperBackup({ folders: [] }), null);
+});
+
+test("imported entries preserve legacy URL fields and reject invalid entries", () => {
+    assert.deepEqual(readImportedGif(
+        { originalSrc: "share", dataUrl: "data:image/gif;base64,AA==" },
+        () => "fallback"
+    ), {
+        shareSrc: "share",
+        mediaSrc: "share",
+        name: "fallback",
+        dataUrl: "data:image/gif;base64,AA=="
+    });
+    assert.equal(readImportedGif({ src: "legacy" }, () => "legacy-name")?.shareSrc, "legacy");
+    assert.equal(readImportedGif({ mediaSrc: "orphan" }, () => "x"), null);
+});
+
+test("duplicate checks retain their different import semantics", () => {
+    const entries = [{ shareSrc: "share", mediaSrc: "media" }];
+    assert.equal(hasShareUrlDuplicate(entries, "share"), true);
+    assert.equal(hasShareUrlDuplicate(entries, "media"), false);
+    assert.equal(hasMediaOrShareDuplicate(entries, "other", "media"), true);
+});
+
+test("folder operations are immutable and preserve entry identity", () => {
+    const original = { folders: { A: [gif("one")], B: [gif("two")] }, order: ["A", "B"] };
+    const created = createFolder(original, " C ");
+    assert.equal(created.changed, true);
+    assert.deepEqual(created.state.order, ["A", "B", "C"]);
+    assert.equal(original.folders.C, undefined);
+
+    const renamed = renameFolder(created.state, "C", "New");
+    assert.deepEqual(renamed.state.order, ["A", "B", "New"]);
+    assert.equal(renamed.state.folders.New.length, 0);
+
+    const moved = moveEntry(original, "A", "B", "one");
+    assert.equal(moved.changed, true);
+    assert.equal(moved.state.folders.B[0].id, "one");
+    assert.equal(original.folders.A.length, 1);
+
+    const reordered = reorderEntry(original, "A", "one", "one");
+    assert.equal(reordered.changed, false);
+    const deleted = deleteFolder(original, "A");
+    assert.deepEqual(deleted.removedMedia, [original.folders.A[0].mediaSrc]);
+    assert.equal(original.folders.A.length, 1);
+});
+
+test("folder ordering and bulk moves handle missing IDs and duplicates", () => {
+    const state = {
+        folders: { A: [gif("one"), gif("two"), gif("three")], B: [gif("existing")] },
+        order: ["B"]
+    };
+    assert.deepEqual(orderedFolderNames(state.folders, state.order), ["B", "A"]);
+    const reordered = reorderFolders(state, "A", "B");
+    assert.deepEqual(reordered.state.order, ["A", "B"]);
+
+    const bulk = moveEntries(state, "A", "B", new Set(["one", "missing", "two"]));
+    assert.equal(bulk.moved, 2);
+    assert.equal(bulk.skipped, 1);
+    assert.deepEqual(bulk.state.folders.A.map(entry => entry.id), ["three"]);
+    assert.equal(state.folders.A.length, 3);
+});
+
+test("folder names cannot collide with object prototype properties", () => {
+    const state = { folders: {}, order: [] };
+    assert.equal(createFolder(state, "constructor").changed, true);
+    assert.equal(createFolder(state, "__proto__").changed, true);
+});
+
+test("cache hashes, budget parsing, and metadata validation are stable", () => {
+    assert.equal(hashMediaUrl("https://example.com/a"), hashMediaUrl("https://example.com/a"));
+    assert.notEqual(hashMediaUrl("a"), hashMediaUrl("b"));
+    assert.equal(hashLegacyMediaUrl("a"), "2b5");
+    assert.equal(parseCacheBudget("unlimited"), Number.POSITIVE_INFINITY);
+    assert.equal(parseCacheBudget(0), DEFAULT_MAX_TOTAL_CACHE_BYTES);
+    assert.equal(parseCacheBudget(100), 100 * 1024 * 1024);
+    assert.equal(isVesperMediaCacheEntry({ cachedAt: 1, size: 0, mimeType: "image/gif" }), true);
+    assert.equal(isVesperMediaCacheEntry({ cachedAt: 1, size: -1, mimeType: "image/gif" }), false);
+});
+
+test("cache eviction is oldest-first, skips pinned entries, and does not mutate", () => {
+    const cache = {
+        newer: { cachedAt: 2, size: 8, mimeType: "image/gif" },
+        pinned: { cachedAt: 0, size: 100, mimeType: "image/gif", pinned: true as const },
+        older: { cachedAt: 1, size: 8, mimeType: "image/gif" }
+    };
+    const result = planMediaCacheEviction(cache, 8);
+    assert.deepEqual(result.evictedKeys, ["older", "newer"]);
+    assert.equal(cache.older.size, 8);
+    assert.equal(planMediaCacheEviction(cache, Number.POSITIVE_INFINITY).evictedKeys.length, 0);
+});
+
+test("legacy URL index refuses ambiguous hash collisions", () => {
+    const urls = ["a", "a", "b"];
+    const index = indexLegacyMediaUrls(urls);
+    assert.equal(index.get(hashLegacyMediaUrl("a")), "a");
+    const collision = indexLegacyMediaUrls(["Aa", "BB"]);
+    assert.equal(collision.get(hashLegacyMediaUrl("Aa")), null);
+});
+
+test("GIPHY parsing tolerates malformed records and normalizes pagination", () => {
+    const page = readGiphyPage({
+        data: [{ id: "valid", title: "GIF" }, {}, null],
+        pagination: { total_count: 1 }
+    }, 4);
+    assert.equal(page.items.length, 1);
+    assert.equal(page.offset, 5);
+    assert.equal(page.totalCount, 5);
+    assert.equal(readGiphyPage(null, 3).offset, 3);
+});
+
+test("GIPHY URL validation rejects insecure and lookalike hosts", () => {
+    assert.equal(isGiphyShareUrl("https://giphy.com/gifs/example"), true);
+    assert.equal(isGiphyShareUrl("http://giphy.com/gifs/example"), false);
+    assert.equal(isGiphyShareUrl("https://giphy.com.evil.test/gifs/example"), false);
+    assert.equal(getGiphyAnalyticsUrl({
+        id: "x",
+        analytics: { onload: { url: "https://giphy.com/track" } }
+    }, "onload"), "https://giphy.com/track");
+    assert.equal(getGiphyAnalyticsUrl({
+        id: "x",
+        analytics: { onload: { url: "https://giphy.com.evil.test/track" } }
+    }, "onload"), null);
+});
+
+test("legacy cache migration preserves flags and gates destructive cleanup", () => {
+    assert.deepEqual(splitLegacyDataUrl("data:image/gif;base64,AA=="), {
+        mimeType: "image/gif",
+        base64: "AA=="
+    });
+    assert.equal(splitLegacyDataUrl("data:image/gif,AA=="), null);
+    assert.deepEqual(normalizeLegacyCacheMetadata({ cachedAt: 10, loopsForever: false }, 99), {
+        cachedAt: 10,
+        loopsForever: false
+    });
+    assert.equal(createMigratedCacheMetadata({
+        legacy: { loopsForever: false },
+        size: 5,
+        mimeType: "image/gif",
+        fallbackCachedAt: 1,
+        detectedLoopsForever: true
+    })?.loopsForever, false);
+    assert.equal(resolveLegacyCacheSource("key", new Map([["key", null]])), null);
+    assert.equal(canDeleteLegacyCacheSource({
+        writeSucceeded: true,
+        readbackVerified: true,
+        migrationStillCurrent: true,
+        libraryLoaded: true
+    }), true);
+    assert.equal(canDeleteLegacyCacheSource({
+        writeSucceeded: true,
+        readbackVerified: false,
+        migrationStillCurrent: true,
+        libraryLoaded: true
+    }), false);
+});
