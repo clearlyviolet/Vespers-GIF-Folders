@@ -7,3 +7,4 @@ export * from "./giphy";
 
 export * from "./media-cache-migration";
 export * from "./persistence";
+export * from "./backup";
