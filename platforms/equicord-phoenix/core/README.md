@@ -25,10 +25,11 @@ Import the host-independent surface from `index.ts`. The individual modules can 
 ## Running the regression suite
 
 The core regression suite uses Node's built-in test runner and TypeScript execution
-through `tsx` (available in the Equicord development workspace):
+through `tsx`. Run this from the Vesper repository root with `tsx` available on PATH
+(for example, from an Equicord development environment):
 
 ```powershell
-pnpm exec tsx --test platforms/equicord-phoenix/core/core.test.ts
+tsx --test platforms/equicord-phoenix/core/core.test.ts
 ```
 
 The suite covers backup parsing, legacy entry compatibility, duplicate semantics,
