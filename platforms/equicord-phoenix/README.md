@@ -18,7 +18,7 @@ Once the upstream SDK is available, keep the host-specific integration here:
 - `adapters/discord`: message/media context actions and chat sending.
 - `tests/`: schema compatibility, backup/restore, and migration tests.
 
-Reusable, host-independent folder/data logic should live outside this directory so the existing Equicord Legacy, Vencord, and Kittycord editions can continue to use it without depending on Phoenix APIs.
+Reusable, host-independent folder/data logic should live outside this directory so the existing Equicord Legacy, Vencord, and Kittycord editions can continue to use it without depending on Phoenix APIs. The first extracted module is in [core/library.ts](core/library.ts), with its compatibility rules documented in [core/README.md](core/README.md).
 
 ## Acceptance gate
 
