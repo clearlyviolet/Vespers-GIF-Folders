@@ -63,8 +63,9 @@ Other persisted UI/service state:
 
 The exact identifiers are centralized in `core/persistence.ts`. Its pure
 `selectVesperLibrarySource()` function preserves the existing loader precedence:
-truthy current record (including an empty object), then non-empty v2, then
-non-empty v1, then default folders. It performs no storage I/O and never deletes
+non-empty current record, then non-empty v2, then non-empty v1, then default
+folders. A truthy but empty current value suppresses legacy fallback and leads to
+default folders, matching the existing loader's migration gate. It performs no storage I/O and never deletes
 legacy keys.
 
 **Migration invariant:** Phoenix must not overwrite or delete legacy keys until it has successfully read, validated, written, and re-read the Phoenix representation. The existing JSON backup/restore format remains the cross-client interchange format. Cache migration can be lazy and recoverable; library migration must be lossless.
