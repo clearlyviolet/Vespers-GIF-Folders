@@ -11,6 +11,8 @@ Discord internals, React, Electron, or any Equicord/Vencord module.
   operations. Persistence, notifications, cache cleanup, and UI remain host duties.
 - `media-cache.ts`: current/legacy URL hashes, defensive cache-budget parsing,
   cache-metadata validation, legacy URL indexing, and a pure LRU eviction plan.
+- `giphy.ts`: tolerant GIPHY page parsing, result typing, canonical share-link
+  validation, and HTTPS-only GIPHY analytics URL validation.
 
 ## Compatibility rules captured
 
@@ -66,6 +68,17 @@ Discord internals, React, Electron, or any Equicord/Vencord module.
 - The eviction planner never mutates its input metadata map.
 - Missing or ambiguous legacy hash collisions are represented as null and must not be migrated by guessing.
 - Metadata with invalid size, timestamp, MIME type, or flags is rejected.
+
+## GIPHY regression cases
+
+- Parse valid result records while ignoring malformed records without an ID.
+- Preserve supported image variants, title/source fields, user metadata, and analytics links.
+- Empty or malformed payloads produce an empty page rather than throwing.
+- Pagination offset advances by the number of valid results.
+- Reported total count never falls below the next offset.
+- Chat sending accepts only HTTPS links on `giphy.com` or `www.giphy.com`.
+- Analytics accepts only HTTPS GIPHY hosts and rejects lookalike domains.
+- Invalid analytics URLs return null and never interrupt browsing/sending.
 
 These cases are a porting checklist, not a claim that a Phoenix adapter or an
 installable Phoenix build exists yet.
