@@ -3,7 +3,11 @@
 This folder contains host-independent data logic for Vesper. It must not import
 Discord internals, React, Electron, or any Equicord/Vencord module.
 
-## Current module
+## Entry point
+
+Import the host-independent surface from `index.ts`. The individual modules can also be imported directly when a smaller dependency surface is preferred.
+
+## Current modules
 
 - `library.ts`: portable library types, tolerant backup inspection, imported-entry
   normalization, and duplicate checks.
