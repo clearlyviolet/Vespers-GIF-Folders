@@ -55,10 +55,9 @@ export function createVesperBackupEnvelope(
         throw new RangeError("Backup export timestamp must be a finite non-negative number");
     }
 
-    const copiedFolders: Record<string, VesperBackupEntry[]> = {};
-    for (const [name, entries] of Object.entries(folders)) {
-        copiedFolders[name] = entries.map(entry => ({ ...entry }));
-    }
+    const copiedFolders = Object.fromEntries(
+        Object.entries(folders).map(([name, entries]) => [name, entries.map(entry => ({ ...entry }))])
+    ) as Record<string, VesperBackupEntry[]>;
 
     return {
         type: VESPER_BACKUP_TYPE,
