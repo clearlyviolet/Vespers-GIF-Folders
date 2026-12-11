@@ -6,7 +6,7 @@ This directory is reserved for the Phoenix-specific integration. It intentionall
 
 The port is blocked on the public Phoenix plugin SDK/API. Equicord's public update dated 2026-12-05 says plugin APIs are still being built and more plugins are being ported. Do not treat this directory as an installable plugin yet.
 
-See [the port plan](../../docs/PHOENIX-PORT-PLAN.md).
+See the [port plan](../../docs/PHOENIX-PORT-PLAN.md) and the [source compatibility audit](COMPATIBILITY-AUDIT.md).
 
 ## Planned layout
 
