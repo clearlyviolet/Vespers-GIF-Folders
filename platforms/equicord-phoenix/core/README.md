@@ -20,6 +20,8 @@ Import the host-independent surface from `index.ts`. The individual modules can 
   and the deletion safety gate. Base64 decoding and storage remain host duties.
 - `giphy.ts`: tolerant GIPHY page parsing, result typing, canonical share-link
   validation, and HTTPS-only GIPHY analytics URL validation.
+- `persistence.ts`: stable storage-key identifiers copied from the current edition
+  and a pure selector that preserves current/v2/v1/default library migration precedence.
 
 
 ## Running the regression suite
@@ -34,9 +36,10 @@ tsx --test platforms/equicord-phoenix/core/core.test.ts
 
 The suite covers backup parsing, legacy entry compatibility, duplicate semantics,
 immutable folder operations, prototype-key folder names, cache hashing/budgets/
-eviction, hash collisions, GIPHY parsing and URL validation, and legacy cache
-migration safety gates. It does not exercise Phoenix integration or persistent
-storage, which remain host-adapter responsibilities.
+eviction, hash collisions, GIPHY parsing and URL validation, legacy cache
+migration safety gates, and persistence-key/migration precedence. It does not
+exercise Phoenix integration or actual persistent storage, which remain
+host-adapter responsibilities.
 
 ## Compatibility rules captured
 
