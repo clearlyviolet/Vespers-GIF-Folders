@@ -16,3 +16,11 @@ export * from "./media-cache-migration-runner";
 
 export * from "./media-cache-migration-adapter";
 export * from "./media-cache-migration-blob-adapter";
+export * from "./media-cache-service";
+export * from "./library-service";
+export * from "./backup-service";
+export * from "./giphy-service";
+export * from "./settings";
+export * from "./runtime";
+export * from "./legacy-cache-migration-service";
+export * from "./manager-controller";

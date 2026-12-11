@@ -36,6 +36,8 @@ export interface VesperFileAdapter {
     selectFiles(accept?: readonly string[]): Promise<VesperFileSelection | null>;
     selectExportTarget(): Promise<VesperFileExportTarget | null>;
     writeExport(target: VesperFileExportTarget, relativePath: string, data: Blob): Promise<void>;
+    /** Optional streaming path for large exports; the host must clean up partial output if the stream fails. */
+    writeExportStream?(target: VesperFileExportTarget, relativePath: string, chunks: AsyncIterable<Uint8Array>): Promise<void>;
     readImport(selection: VesperFileSelection): AsyncIterable<{ readonly name: string; readonly data: Blob }>;
 }
 
@@ -57,6 +59,13 @@ export interface VesperMessageContext {
     readonly displayName?: string;
 }
 
+export interface VesperMessageAdapter {
+    /** Register a host-native message context-menu item and pass normalized message media to the callback. */
+    registerMessageContextMenu(handler: (context: VesperMessageContext) => void): () => void;
+    /** Optional import of Discord's native saved-GIF/favorites collection, if Phoenix exposes it publicly. */
+    readNativeFavorites?(): AsyncIterable<VesperMessageContext>;
+}
+
 export interface VesperDiscordAdapter {
     getActiveChannelId(): string | null;
     sendMediaLink(channelId: string, shareUrl: string): Promise<void>;
@@ -64,11 +73,18 @@ export interface VesperDiscordAdapter {
     getReplyContext?(): { readonly messageId: string; readonly channelId: string } | null;
 }
 
+export interface VesperManagerControllerPort<TSnapshot = unknown, TAction = unknown> {
+    getSnapshot(): TSnapshot;
+    subscribe(listener: (snapshot: TSnapshot) => void): () => void;
+    dispatch(action: TAction): Promise<boolean>;
+}
+
 export interface VesperUiAdapter {
-    openManager(): void;
+    openManager(controller: VesperManagerControllerPort<any, any>): void;
     closeManager(): void;
     notify(message: string, kind?: "info" | "success" | "warning" | "error"): void;
     confirm(message: string): Promise<boolean>;
+    registerChatBarButton?(callback: () => void, icon: "gorilla" | "folder" | "gif"): () => void;
     registerShortcut(shortcut: string, callback: () => void): () => void;
 }
 
@@ -84,6 +100,7 @@ export interface VesperHostAdapter<TSettings extends object> {
     readonly files: VesperFileAdapter;
     readonly http: VesperHttpAdapter;
     readonly discord: VesperDiscordAdapter;
+    readonly messages: VesperMessageAdapter;
     readonly ui: VesperUiAdapter;
     readonly settings: VesperSettingsAdapter<TSettings>;
 }

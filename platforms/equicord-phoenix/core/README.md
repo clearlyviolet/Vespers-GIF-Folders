@@ -9,29 +9,25 @@ Import the host-independent surface from `index.ts`. The individual modules can 
 
 ## Current modules
 
-- `library.ts`: portable library types, tolerant backup inspection, imported-entry
-  normalization, and duplicate checks.
-- `folders.ts`: immutable folder creation/rename/delete/reorder and entry move/reorder
-  operations. Persistence, notifications, cache cleanup, and UI remain host duties.
-- `media-cache.ts`: current/legacy URL hashes, defensive cache-budget parsing,
-  cache-metadata validation, legacy URL indexing, and a pure LRU eviction plan.
-- `media-cache-migration.ts`: safe data-URL header parsing, legacy metadata
-  normalization, migration metadata construction, unambiguous source resolution,
-  the deletion safety gate, pure reconciliation of legacy cache indexes/pending records, oldest single-blob migration planning, base64 payload-size inspection before decoding, and a host-neutral sequential migration runner with verified-write deletion gates. Base64 decoding and storage remain host duties.
-- `giphy.ts`: tolerant GIPHY page parsing, result typing, canonical share-link
-  validation, and HTTPS-only GIPHY analytics URL validation.
-- `media-cache-migration-adapter.ts`: bridges planned legacy v1/data-URL records to the Vesper-owned key/value and media ports, with injected decoding, size preflight, byte-for-byte read-back verification, race protection, and guarded cleanup. It is host-neutral and is not a Phoenix API implementation.
-- media-cache-migration-blob-adapter.ts: migrates the oldest single-record data-URL cache through the same sequential verified-write runner; the shared legacy key is removed only after the complete candidate pass and run/library guards succeed.
-- `persistence.ts`: stable storage-key identifiers copied from the current edition
-  and a pure selector that preserves current/v2/v1/default library migration precedence, including the empty-current-key edge case.
-- `backup.ts`: pure construction of the established v2 JSON backup entry and envelope,
-  plus non-mutating folder-import planning with regenerated IDs, import-time timestamps,
-  legacy URL compatibility, and same-folder duplicate checks.
-- `json-stream.ts`: incremental UTF-8 JSON value reader for large imports, reading one value at a time.
-- `backup-stream.ts`: streaming parser for the backup envelope; skips unknown root properties and delivers entries one at a time to host callbacks.
-- `backup-stream-import.ts`: creates a non-mutating import plan with folder-local URL deduplication, legacy entry normalization, and partial results when a late parse error interrupts the file.
-- `backup-stream-export.ts`: async JSON chunk generator for v2 exports, with optional host-provided media embedding and progress/stat callbacks.
-
+- library.ts: portable library types, tolerant backup inspection, imported-entry normalization, and duplicate checks.
+- library-service.ts: storage-backed current/v2/v1 loading, safe legacy normalization, folder-order recovery, verified saves, and rollback after partial writes.
+- folders.ts: immutable folder creation/rename/delete/reorder and entry move/reorder operations.
+- media-cache.ts: current/legacy URL hashes, defensive cache-budget parsing, metadata validation, legacy URL indexing, and pure LRU eviction planning.
+- media-cache-service.ts: on-demand reads, verified writes, replacement rollback, once-per-session LRU touches, budget eviction, pinned-file protection, and cleanup.
+- media-cache-migration.ts: safe data-URL parsing, metadata normalization, migration planning, collision-safe source resolution, and legacy-deletion safety gates.
+- media-cache-migration-adapter.ts: bridges legacy v1/data-URL records to Vesper storage/media ports with injected decoding, size preflight, byte verification, and guarded cleanup.
+- media-cache-migration-blob-adapter.ts: migrates the oldest monolithic cache record and removes its shared key only after the complete candidate pass succeeds.
+- legacy-cache-migration-service.ts: discovers and coordinates all historical cache formats after the library has loaded, retaining source records when conversion is incomplete.
+- giphy.ts: tolerant GIPHY response parsing, canonical share URL checks, and HTTPS analytics URL validation.
+- giphy-service.ts: API-key based search/trending, customer IDs, analytics, and sending canonical GIF links to chat.
+- persistence.ts: stable storage keys and current/v2/v1/default library-source precedence.
+- backup.ts: v2 backup construction and non-mutating folder-import planning.
+- json-stream.ts, backup-stream.ts: incremental UTF-8 JSON parsing and v2 backup-envelope streaming.
+- backup-stream-import.ts, backup-stream-export.ts: incremental import planning and JSON chunk export.
+- backup-service.ts: file-adapter based import/export, embedded media handling, duplicate checks, and partial-import recovery.
+- settings.ts: validated settings schema and defaults.
+- runtime.ts: host-neutral lifecycle coordinator joining storage, media, files, GIPHY, settings, shortcut, and chat services.
+- manager-controller.ts: subscribable manager view model and actions for local search, folder CRUD/reordering, multi-select, bulk move/delete, sending, caching, and native-favorites import.
 
 ## Running the regression suite
 
@@ -43,10 +39,10 @@ through `tsx`. Run this from the Vesper repository root with `tsx` available on 
 tsx --test platforms/equicord-phoenix/core/core.test.ts
 ```
 
-The 45-test suite covers backup parsing and streaming, legacy entry compatibility, duplicate semantics,
+The 77-test suite covers backup parsing and streaming, legacy entry compatibility, duplicate semantics,
 immutable folder operations, prototype-key folder names, cache hashing/budgets/
 eviction, hash collisions, GIPHY parsing and URL validation, legacy cache
-migration safety gates, persistence-key/migration precedence, v2 backup construction, and backup-import planning. It does not
+migration safety gates, storage-backed library and cache services, backup workflows, GIPHY client behavior, runtime lifecycle, persistence-key precedence, and migration orchestration. The suite uses in-memory fakes and does not
 exercise Phoenix integration or actual persistent storage, which remain
 host-adapter responsibilities.
 
@@ -138,3 +134,7 @@ host-adapter responsibilities.
 
 These cases are a porting checklist, not a claim that a Phoenix adapter or an
 installable Phoenix build exists yet.
+
+The storage-backed services are still host-neutral: the Phoenix adapter must supply verified storage/media ports and lifecycle wiring. These tests use in-memory fakes, not the actual Phoenix persistence layer.
+
+The message adapter contract now includes a context-menu registration hook and an optional native-favorites reader. The UI contract includes a configurable chat-bar button and a subscribable manager controller. These are Vesper-owned contracts only; no private Discord module or unverified Phoenix hook is used.

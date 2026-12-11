@@ -47,6 +47,13 @@ import { selectVesperLibrarySource, VESPER_STORAGE_KEYS } from "./persistence";
 import { runLegacyCacheMigration } from "./media-cache-migration-runner";
 import { createVesperLegacyCacheMigration } from "./media-cache-migration-adapter";
 import { createVesperLegacyBlobCacheMigration } from "./media-cache-migration-blob-adapter";
+import { VesperMediaCacheService } from "./media-cache-service";
+import { VesperLibraryService } from "./library-service";
+import { VesperBackupService } from "./backup-service";
+import { VesperGiphyService } from "./giphy-service";
+import { normalizeVesperSettings, DEFAULT_VESPER_SETTINGS, type VesperSettings } from "./settings";
+import { VesperRuntime } from "./runtime";
+import { runVesperLegacyCacheMigrations } from "./legacy-cache-migration-service";
 import { createVesperBackupEntry, createVesperBackupEnvelope, planVesperBackupFolderImport, VESPER_BACKUP_TYPE, VESPER_BACKUP_VERSION } from "./backup";
 
 const gif = (id: string, shareSrc = `https://giphy.com/gifs/${id}`) => ({
@@ -315,15 +322,15 @@ function byteChunkStream(value: string, chunkSize: number): ReadableStream<Uint8
 
 test("JSON stream reader parses values split across single-byte UTF-8 chunks", async () => {
     const { JsonStreamReader } = await import("./json-stream.js");
-    const reader = new JsonStreamReader(byteChunkStream('  {"text":"Violet 🌙 \\"quoted\\"","items":[1,true,null,{"x":"ç"}]}  ', 1));
+    const reader = new JsonStreamReader(byteChunkStream('  {"text":"Violet Ã°Å¸Å’â„¢ \\"quoted\\"","items":[1,true,null,{"x":"ÃƒÂ§"}]}  ', 1));
     await reader.expect("{");
     assert.equal(JSON.parse(await reader.readValueRaw()), "text");
     await reader.expect(":");
-    assert.equal(JSON.parse(await reader.readValueRaw()), 'Violet 🌙 "quoted"');
+    assert.equal(JSON.parse(await reader.readValueRaw()), 'Violet Ã°Å¸Å’â„¢ "quoted"');
     await reader.expect(",");
     assert.equal(JSON.parse(await reader.readValueRaw()), "items");
     await reader.expect(":");
-    assert.deepEqual(JSON.parse(await reader.readValueRaw()), [1, true, null, { x: "ç" }]);
+    assert.deepEqual(JSON.parse(await reader.readValueRaw()), [1, true, null, { x: "ÃƒÂ§" }]);
     await reader.expect("}");
     assert.equal(await reader.peek(), "");
     await reader.cancel();
@@ -990,4 +997,1115 @@ test("monolithic legacy cache adapter retains the shared source when a candidate
     assert.equal(result.cleanupDeferred, 1);
     assert.equal(decodeCalls, 0);
     assert.equal(values.has(legacyKey), true);
+});
+
+function createMediaCacheHarness(budgetMiB: unknown = 10) {
+    const values = new Map<string, unknown>();
+    const blobs = new Map<string, Blob>();
+    const storage = {
+        get: async <T>(key: string) => values.get(key) as T | undefined,
+        set: async <T>(key: string, value: T) => { values.set(key, value); },
+        delete: async (key: string) => { values.delete(key); },
+        keys: async (prefix = "") => [...values.keys()].filter(key => key.startsWith(prefix))
+    };
+    const media = {
+        get: async (key: string) => blobs.get(key),
+        set: async (key: string, blob: Blob) => { blobs.set(key, blob); },
+        delete: async (key: string) => { blobs.delete(key); }
+    };
+    const service = new VesperMediaCacheService({ storage, media, now: () => 500, budgetMiB });
+    return { service, values, blobs, storage, media };
+}
+
+test("media cache service stores, verifies, lists, and reads on demand", async () => {
+    const { service, values, blobs } = createMediaCacheHarness();
+    const src = "https://media.example/one.gif";
+    const blob = new Blob(["first-gif"], { type: "image/gif" });
+    const stored = await service.put(src, blob, { loopsForever: true });
+    assert.equal(stored.ok, true);
+    if (!stored.ok) return;
+    assert.equal(stored.metadata.size, blob.size);
+    assert.equal(stored.metadata.loopsForever, true);
+    assert.equal((await service.list()).length, 1);
+    const loaded = await service.get(src);
+    assert.equal(loaded?.blob.size, blob.size);
+    assert.equal(loaded?.blob.type, "image/gif");
+    assert.equal(loaded?.metadata.cachedAt, 500);
+    assert.equal(blobs.size, 1);
+    assert.equal(values.size, 1);
+});
+
+test("media cache service enforces the byte budget by evicting oldest unpinned media", async () => {
+    const { service } = createMediaCacheHarness(1);
+    const first = "https://media.example/first.gif";
+    const second = "https://media.example/second.gif";
+    assert.equal((await service.put(first, new Blob(["a".repeat(700 * 1024)], { type: "image/gif" }))).ok, true);
+    const result = await service.put(second, new Blob(["b".repeat(700 * 1024)], { type: "image/gif" }));
+    assert.equal(result.ok, true);
+    if (result.ok) assert.equal(result.evicted, 1);
+    assert.equal(await service.get(first), null);
+    assert.notEqual(await service.get(second), null);
+});
+
+test("media cache service never evicts pinned media and rejects impossible budgets", async () => {
+    const { service } = createMediaCacheHarness(1);
+    const pinned = "https://media.example/pinned.gif";
+    const incoming = "https://media.example/incoming.gif";
+    const pinnedResult = await service.put(pinned, new Blob(["p".repeat(700 * 1024)], { type: "image/gif" }), { pinned: true });
+    assert.equal(pinnedResult.ok, true);
+    const result = await service.put(incoming, new Blob(["i".repeat(1200 * 1024)], { type: "image/gif" }));
+    assert.deepEqual(result, { ok: false, reason: "budget-exceeded" });
+    assert.notEqual(await service.get(pinned), null);
+    assert.equal(await service.get(incoming), null);
+});
+
+test("media cache service rolls back a failed replacement and preserves the previous record", async () => {
+    const values = new Map<string, unknown>();
+    const blobs = new Map<string, Blob>();
+    const src = "https://media.example/replace.gif";
+    const key = hashMediaUrl(src);
+    const mediaKey = VESPER_STORAGE_KEYS.mediaCacheDataPrefix + key;
+    const metadataKey = VESPER_STORAGE_KEYS.mediaCacheMetadataPrefix + key;
+    const original = new Blob(["original"], { type: "image/gif" });
+    const originalMeta = { cachedAt: 1, size: original.size, mimeType: "image/gif", src };
+    values.set(metadataKey, originalMeta);
+    blobs.set(mediaKey, original);
+    let reads = 0;
+    const storage = {
+        get: async <T>(k: string) => values.get(k) as T | undefined,
+        set: async <T>(k: string, v: T) => { values.set(k, v); },
+        delete: async (k: string) => { values.delete(k); },
+        keys: async (prefix = "") => [...values.keys()].filter(k => k.startsWith(prefix))
+    };
+    const media = {
+        get: async (k: string) => {
+            reads++;
+            if (reads === 2) return new Blob(["corrupt"], { type: "image/gif" });
+            return blobs.get(k);
+        },
+        set: async (k: string, v: Blob) => { blobs.set(k, v); },
+        delete: async (k: string) => { blobs.delete(k); }
+    };
+    const service = new VesperMediaCacheService({ storage, media, now: () => 99, budgetMiB: 10 });
+    const result = await service.put(src, new Blob(["replacement"], { type: "image/gif" }));
+    assert.deepEqual(result, { ok: false, reason: "write-failed", rollbackFailed: false });
+    assert.equal(await blobs.get(mediaKey)?.text(), "original");
+    assert.deepEqual(values.get(metadataKey), originalMeta);
+});
+
+test("media cache service clears only unpinned records and supports explicit removal", async () => {
+    const { service } = createMediaCacheHarness();
+    const ordinary = "https://media.example/ordinary.gif";
+    const pinned = "https://media.example/kept.gif";
+    await service.put(ordinary, new Blob(["ordinary"], { type: "image/gif" }));
+    await service.put(pinned, new Blob(["pinned"], { type: "image/gif" }), { pinned: true });
+    const cleared = await service.clearUnpinned();
+    assert.deepEqual(cleared, { removed: 1, failed: 0 });
+    assert.equal(await service.get(ordinary), null);
+    assert.notEqual(await service.get(pinned), null);
+    assert.equal(await service.removeBySrc(pinned), true);
+    assert.equal((await service.list()).length, 0);
+});
+
+test("media cache service rejects non-http URLs, empty media, and oversized files", async () => {
+    const { service } = createMediaCacheHarness();
+    assert.deepEqual(await service.put("data:image/gif;base64,AQ==", new Blob(["x"])), { ok: false, reason: "invalid-url" });
+    assert.deepEqual(await service.put("https://media.example/empty.gif", new Blob([])), { ok: false, reason: "invalid-media" });
+    assert.deepEqual(await service.put("https://media.example/large.gif", new Blob([new Uint8Array(20 * 1024 * 1024 + 1)])), { ok: false, reason: "too-large" });
+});
+
+test("media cache service applies a newly lowered budget without touching pinned entries", async () => {
+    const values = new Map<string, unknown>();
+    const blobs = new Map<string, Blob>();
+    const storage = {
+        get: async <T>(key: string) => values.get(key) as T | undefined,
+        set: async <T>(key: string, value: T) => { values.set(key, value); },
+        delete: async (key: string) => { values.delete(key); },
+        keys: async (prefix = "") => [...values.keys()].filter(key => key.startsWith(prefix))
+    };
+    const media = {
+        get: async (key: string) => blobs.get(key),
+        set: async (key: string, blob: Blob) => { blobs.set(key, blob); },
+        delete: async (key: string) => { blobs.delete(key); }
+    };
+    let budget = 10;
+    const service = new VesperMediaCacheService({ storage, media, now: () => 100, get budgetMiB() { return budget; } });
+    const first = "https://media.example/first-budget.gif";
+    const pinned = "https://media.example/pinned-budget.gif";
+    await service.put(first, new Blob(["a".repeat(700 * 1024)], { type: "image/gif" }));
+    await service.put(pinned, new Blob(["p".repeat(700 * 1024)], { type: "image/gif" }), { pinned: true });
+    budget = 0.5;
+    const result = await service.applyBudget();
+    assert.deepEqual(result, { removed: 1, failed: 0 });
+    assert.equal(await service.get(first), null);
+    assert.notEqual(await service.get(pinned), null);
+});
+
+test("media cache service updates LRU once per session", async () => {
+    const values = new Map<string, unknown>();
+    const blobs = new Map<string, Blob>();
+    const storage = {
+        get: async <T>(key: string) => values.get(key) as T | undefined,
+        set: async <T>(key: string, value: T) => { values.set(key, value); },
+        delete: async (key: string) => { values.delete(key); },
+        keys: async (prefix = "") => [...values.keys()].filter(key => key.startsWith(prefix))
+    };
+    const media = {
+        get: async (key: string) => blobs.get(key),
+        set: async (key: string, blob: Blob) => { blobs.set(key, blob); },
+        delete: async (key: string) => { blobs.delete(key); }
+    };
+    let now = 100;
+    const service = new VesperMediaCacheService({ storage, media, now: () => now, budgetMiB: 10 });
+    const src = "https://media.example/touch.gif";
+    const stored = await service.put(src, new Blob(["touch"], { type: "image/gif" }));
+    assert.equal(stored.ok, true);
+    const metadataKey = VESPER_STORAGE_KEYS.mediaCacheMetadataPrefix + hashMediaUrl(src);
+    now = 200;
+    const firstRead = await service.get(src);
+    assert.equal(firstRead?.metadata.cachedAt, 200);
+    assert.equal((values.get(metadataKey) as { cachedAt: number }).cachedAt, 200);
+    now = 300;
+    const secondRead = await service.get(src);
+    assert.equal(secondRead?.metadata.cachedAt, 200);
+    assert.equal((values.get(metadataKey) as { cachedAt: number }).cachedAt, 200);
+});
+
+function createLibraryStorage(initial: Record<string, unknown> = {}) {
+    const values = new Map<string, unknown>(Object.entries(initial));
+    const storage = {
+        get: async <T>(key: string) => values.get(key) as T | undefined,
+        set: async <T>(key: string, value: T) => { values.set(key, value); },
+        delete: async (key: string) => { values.delete(key); },
+        keys: async (prefix = "") => [...values.keys()].filter(key => key.startsWith(prefix))
+    };
+    return { storage, values };
+}
+
+function createLibraryService(storage: ReturnType<typeof createLibraryStorage>["storage"]) {
+    let id = 0;
+    return new VesperLibraryService({
+        storage,
+        createId: () => "generated-" + (++id),
+        fallbackName: (_share, media) => "GIF " + media.split("/").pop(),
+        now: () => 1234
+    });
+}
+
+test("library service migrates v2 before v1 and preserves legacy share/media semantics", async () => {
+    const { storage, values } = createLibraryStorage({
+        [VESPER_STORAGE_KEYS.legacyLibraryV2]: {
+            Favorites: [{ id: "old-id", src: "https://media.example/proxy.gif", originalSrc: "https://giphy.com/gifs/share", name: "Legacy", addedAt: 7 }]
+        },
+        [VESPER_STORAGE_KEYS.legacyLibraryV1]: { Older: ["https://media.example/older.gif"] }
+    });
+    const result = await createLibraryService(storage).load();
+    assert.equal(result.source, "legacy-v2");
+    assert.equal(result.loaded, true);
+    assert.equal(result.migrated, true);
+    assert.equal(result.persisted, true);
+    assert.deepEqual(result.state.folders.Favorites, [{
+        id: "old-id",
+        shareSrc: "https://giphy.com/gifs/share",
+        mediaSrc: "https://giphy.com/gifs/share",
+        name: "Legacy",
+        addedAt: 7
+    }]);
+    assert.equal(values.has(VESPER_STORAGE_KEYS.library), true);
+    assert.equal(values.has(VESPER_STORAGE_KEYS.legacyLibraryV2), true);
+});
+
+test("library service migrates oldest URL arrays and preserves folder order", async () => {
+    const { storage, values } = createLibraryStorage({
+        [VESPER_STORAGE_KEYS.legacyLibraryV1]: {
+            "Second": ["https://media.example/two.gif", "", 5],
+            "First": ["https://media.example/one.gif"]
+        },
+        [VESPER_STORAGE_KEYS.folderOrder]: ["First", "First", "Missing", "Second"]
+    });
+    const result = await createLibraryService(storage).load();
+    assert.equal(result.source, "legacy-v1");
+    assert.deepEqual(result.state.order, ["First", "Second"]);
+    assert.equal(result.state.folders.First[0].id, "generated-2");
+    assert.equal(result.state.folders.First[0].addedAt, 1234);
+    assert.equal(result.state.folders.Second.length, 1);
+    assert.equal(result.persisted, true);
+    assert.deepEqual(values.get(VESPER_STORAGE_KEYS.folderOrder), ["First", "Second"]);
+});
+
+test("library service honors an empty current record instead of falling back to legacy data", async () => {
+    const { storage } = createLibraryStorage({
+        [VESPER_STORAGE_KEYS.library]: {},
+        [VESPER_STORAGE_KEYS.legacyLibraryV2]: { Legacy: [{ id: "legacy", originalSrc: "https://media.example/legacy.gif" }] }
+    });
+    const result = await createLibraryService(storage).load();
+    assert.equal(result.source, "defaults");
+    assert.deepEqual(result.state.order, ["Favorites 1", "Favorites 2"]);
+    assert.equal(result.state.folders.Legacy, undefined);
+    assert.equal(result.persisted, true);
+});
+
+test("library service normalizes malformed entries and safely preserves special folder names", async () => {
+    const current = Object.create(null) as Record<string, unknown>;
+    current["__proto__"] = [{ id: "x", shareSrc: "https://giphy.com/gifs/x", mediaSrc: "https://media.example/x.gif", name: "X", addedAt: 1 }];
+    current["constructor"] = [{ shareSrc: "https://giphy.com/gifs/y", name: "Y" }, null, { shareSrc: 7 }];
+    current.Invalid = "not-an-array";
+    const { storage } = createLibraryStorage({ [VESPER_STORAGE_KEYS.library]: current });
+    const result = await createLibraryService(storage).load();
+    assert.equal(result.source, "current");
+    assert.deepEqual(result.state.order, ["__proto__", "constructor"]);
+    assert.equal(result.state.folders["__proto__"][0].id, "x");
+    assert.equal(result.state.folders["constructor"][0].id, "generated-1");
+    assert.equal(result.state.folders["constructor"][0].addedAt, 1234);
+});
+
+test("library service does not overwrite data when initial storage reads fail", async () => {
+    let writes = 0;
+    const storage = {
+        get: async <T>(_key: string): Promise<T | undefined> => { throw new Error("read failed"); },
+        set: async <T>(_key: string, _value: T) => { writes++; },
+        delete: async (_key: string) => {},
+        keys: async (_prefix = "") => []
+    };
+    const result = await createLibraryService(storage).load();
+    assert.equal(result.loaded, false);
+    assert.equal(result.persisted, false);
+    assert.equal(writes, 0);
+});
+
+test("library service rolls back a partially written folder/order save", async () => {
+    const { values } = createLibraryStorage({
+        [VESPER_STORAGE_KEYS.library]: { Original: [] },
+        [VESPER_STORAGE_KEYS.folderOrder]: ["Original"]
+    });
+    let failOrderWrite = true;
+    const storage = {
+        get: async <T>(key: string) => values.get(key) as T | undefined,
+        set: async <T>(key: string, value: T) => {
+            if (key === VESPER_STORAGE_KEYS.folderOrder && failOrderWrite) {
+                failOrderWrite = false;
+                throw new Error("temporary storage failure");
+            }
+            values.set(key, value);
+        },
+        delete: async (key: string) => { values.delete(key); },
+        keys: async (prefix = "") => [...values.keys()].filter(key => key.startsWith(prefix))
+    };
+    const result = await createLibraryService(storage).save({
+        folders: { Changed: [] },
+        order: ["Changed"]
+    });
+    assert.deepEqual(result, { saved: false, rollbackFailed: false });
+    assert.deepEqual(values.get(VESPER_STORAGE_KEYS.library), { Original: [] });
+    assert.deepEqual(values.get(VESPER_STORAGE_KEYS.folderOrder), ["Original"]);
+});
+
+test("media cache service preserves an existing pinned entry when replacing its bytes", async () => {
+    const { service } = createMediaCacheHarness();
+    const src = "https://media.example/pinned-replacement.gif";
+    const first = await service.put(src, new Blob(["original"], { type: "image/gif" }), { pinned: true });
+    assert.equal(first.ok, true);
+    const replacement = await service.put(src, new Blob(["replacement"], { type: "image/gif" }));
+    assert.equal(replacement.ok, true);
+    const loaded = await service.get(src);
+    assert.equal(loaded?.metadata.pinned, true);
+    assert.equal(await loaded?.blob.text(), "replacement");
+});
+
+test("media cache fetch adapter downloads, infers media metadata, and stores the original URL key", async () => {
+    const harness = createMediaCacheHarness();
+    let requested = "";
+    let detected = false;
+    const service = new VesperMediaCacheService({
+        storage: harness.storage,
+        media: harness.media,
+        now: () => 88,
+        http: {
+            get: async (url, options) => {
+                requested = url;
+                assert.equal(options?.maxBytes, 20 * 1024 * 1024);
+                assert.equal(options?.timeoutMs, 20_000);
+                return { status: 200, contentType: "application/octet-stream", body: new Blob(["gif"]) };
+            }
+        },
+        detectLoopsForever: (_blob, mimeType, src) => {
+            detected = mimeType === "image/gif" && src === "https://media.example/download.gif";
+            return true;
+        }
+    });
+    const src = "https://media.example/download.gif";
+    const result = await service.fetchAndPut(src);
+    assert.equal(requested, src);
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.metadata.mimeType, "image/gif");
+    assert.equal(result.metadata.loopsForever, true);
+    assert.equal(result.metadata.src, src);
+    assert.equal(detected, true);
+});
+
+test("media cache fetch adapter refreshes a failed CDN URL once and keeps the original cache key", async () => {
+    const harness = createMediaCacheHarness();
+    const requests: string[] = [];
+    const original = "https://cdn.discordapp.com/attachments/1/2/old.gif?ex=old";
+    const refreshed = "https://cdn.discordapp.com/attachments/1/2/new.gif?ex=new";
+    const service = new VesperMediaCacheService({
+        storage: harness.storage,
+        media: harness.media,
+        now: () => 99,
+        http: {
+            get: async url => {
+                requests.push(url);
+                return requests.length === 1
+                    ? { status: 403, contentType: null, body: new Blob([]) }
+                    : { status: 200, contentType: "image/gif", body: new Blob(["fresh"], { type: "image/gif" }) };
+            }
+        },
+        refreshUrl: async url => url === original ? refreshed : null
+    });
+    const result = await service.fetchAndPut(original);
+    assert.equal(result.ok, true);
+    assert.deepEqual(requests, [original, refreshed]);
+    assert.notEqual(await service.get(original), null);
+    assert.equal(await service.get(refreshed), null);
+});
+
+test("media cache fetch adapter rejects HTTP errors, HTML responses, and oversized bodies", async () => {
+    const harness = createMediaCacheHarness();
+    const service = new VesperMediaCacheService({
+        storage: harness.storage,
+        media: harness.media,
+        now: () => 1,
+        http: {
+            get: async url => url.includes("missing")
+                ? { status: 404, contentType: "text/html", body: new Blob(["missing"]) }
+                : url.includes("html")
+                    ? { status: 200, contentType: "text/html", body: new Blob(["<html>"]) }
+                    : { status: 200, contentType: "image/gif", body: new Blob([new Uint8Array(20 * 1024 * 1024 + 1)], { type: "image/gif" }) }
+        }
+    });
+    assert.deepEqual(await service.fetchAndPut("https://media.example/missing.gif"), { ok: false, reason: "http-error", status: 404 });
+    assert.deepEqual(await service.fetchAndPut("https://media.example/page.html"), { ok: false, reason: "invalid-media" });
+    assert.deepEqual(await service.fetchAndPut("https://media.example/large.gif"), { ok: false, reason: "too-large" });
+    assert.equal((await service.list()).length, 0);
+});
+
+test("backup service exports ordered folders through the streaming file adapter with embedded cached media", async () => {
+    const existing = {
+        Favorites: [{
+            id: "gif-1",
+            shareSrc: "https://giphy.com/gifs/one",
+            mediaSrc: "https://media.example/one.gif",
+            name: "One",
+            addedAt: 1
+        }]
+    };
+    const libraryStorage = createLibraryStorage({
+        [VESPER_STORAGE_KEYS.library]: existing,
+        [VESPER_STORAGE_KEYS.folderOrder]: ["Favorites"]
+    });
+    const library = createLibraryService(libraryStorage.storage);
+    const cacheHarness = createMediaCacheHarness();
+    await cacheHarness.service.put("https://media.example/one.gif", new Blob(["gif"], { type: "image/gif" }));
+    let exported = "";
+    let exportedPath = "";
+    const files = {
+        selectFiles: async () => null,
+        selectExportTarget: async () => ({ handle: {} }),
+        writeExport: async () => { throw new Error("streaming export should be used"); },
+        writeExportStream: async (_target: unknown, path: string, chunks: AsyncIterable<Uint8Array>) => {
+            exportedPath = path;
+            const decoder = new TextDecoder();
+            for await (const chunk of chunks) exported += decoder.decode(chunk, { stream: true });
+            exported += decoder.decode();
+        },
+        readImport: async function* () {}
+    };
+    const backup = new VesperBackupService({
+        files, library, mediaCache: cacheHarness.service,
+        createId: () => "unused",
+        fallbackName: () => "fallback",
+        now: () => 100
+    });
+    const result = await backup.export(true);
+    assert.equal(result.saved, true);
+    assert.equal(result.streamed, true);
+    assert.equal(result.stats.embedded, 1);
+    assert.equal(result.stats.linkOnly, 0);
+    assert.equal(exportedPath, "Vespers-GIF-Folders-Backup.json");
+    const parsed = JSON.parse(exported) as { folders: Record<string, Array<{ dataUrl?: string }>> };
+    assert.equal(parsed.folders.Favorites[0].dataUrl, "data:image/gif;base64,Z2lm");
+});
+
+test("backup service imports streamed entries, skips duplicates, and pins embedded media", async () => {
+    const existing = {
+        Favorites: [{
+            id: "existing",
+            shareSrc: "https://giphy.com/gifs/existing",
+            mediaSrc: "https://media.example/existing.gif",
+            name: "Existing",
+            addedAt: 1
+        }]
+    };
+    const libraryStorage = createLibraryStorage({
+        [VESPER_STORAGE_KEYS.library]: existing,
+        [VESPER_STORAGE_KEYS.folderOrder]: ["Favorites"]
+    });
+    const library = createLibraryService(libraryStorage.storage);
+    const cacheHarness = createMediaCacheHarness();
+    const json = JSON.stringify({
+        type: "GifFoldersExport",
+        version: 2,
+        exportedAt: 10,
+        folders: {
+            Favorites: [
+                { shareSrc: "https://giphy.com/gifs/existing", mediaSrc: "https://media.example/existing.gif", name: "Duplicate" },
+                { shareSrc: "https://giphy.com/gifs/new", mediaSrc: "https://media.example/new.gif", name: "New", dataUrl: "data:image/gif;base64,AQID" }
+            ],
+            "New folder": []
+        }
+    });
+    const files = {
+        selectFiles: async () => ({ files: [] as File[] }),
+        selectExportTarget: async () => null,
+        writeExport: async () => {},
+        readImport: async function* () { yield { name: "backup.json", data: new Blob([json], { type: "application/json" }) }; }
+    };
+    const backup = new VesperBackupService({
+        files, library, mediaCache: cacheHarness.service,
+        decodeDataUrl: async () => new Blob([new Uint8Array([1, 2, 3])], { type: "image/gif" }),
+        createId: () => "imported-id",
+        fallbackName: () => "fallback",
+        now: () => 99
+    });
+    const result = await backup.import();
+    assert.equal(result.complete, true);
+    assert.equal(result.filesRead, 1);
+    assert.equal(result.foldersAdded, 1);
+    assert.equal(result.imported, 1);
+    assert.equal(result.skippedDuplicates, 1);
+    assert.equal(result.cachedMedia, 1);
+    assert.equal(result.skippedMedia, 0);
+    const saved = libraryStorage.values.get(VESPER_STORAGE_KEYS.library) as Record<string, Array<{ id: string }>>;
+    assert.equal(saved.Favorites.length, 2);
+    assert.equal(saved["New folder"].length, 0);
+    assert.equal((await cacheHarness.service.get("https://media.example/new.gif"))?.metadata.pinned, true);
+});
+
+test("backup service preserves accepted entries when a streamed import is truncated", async () => {
+    const libraryStorage = createLibraryStorage();
+    const library = createLibraryService(libraryStorage.storage);
+    const malformed = '{"type":"GifFoldersExport","version":2,"folders":{"Partial":[{"shareSrc":"https://giphy.com/gifs/partial","mediaSrc":"https://media.example/partial.gif","name":"Partial"},';
+    const files = {
+        selectFiles: async () => ({ files: [] as File[] }),
+        selectExportTarget: async () => null,
+        writeExport: async () => {},
+        readImport: async function* () { yield { name: "truncated.json", data: new Blob([malformed]) }; }
+    };
+    const backup = new VesperBackupService({
+        files, library,
+        createId: () => "partial-id",
+        fallbackName: () => "fallback",
+        now: () => 77
+    });
+    const result = await backup.import();
+    assert.equal(result.complete, false);
+    assert.equal(result.imported, 1);
+    assert.equal(result.errors.length, 1);
+    const saved = libraryStorage.values.get(VESPER_STORAGE_KEYS.library) as Record<string, Array<{ id: string }>>;
+    assert.equal(saved.Partial[0].id, "partial-id");
+});
+
+test("GIPHY service obtains a customer ID, searches with the established filters, tracks, and sends share links", async () => {
+    const values = new Map<string, unknown>();
+    const calls: string[] = [];
+    const sent: Array<{ channel: string; url: string }> = [];
+    const storage = {
+        get: async <T>(key: string) => values.get(key) as T | undefined,
+        set: async <T>(key: string, value: T) => { values.set(key, value); },
+        delete: async (key: string) => { values.delete(key); },
+        keys: async (prefix = "") => [...values.keys()].filter(key => key.startsWith(prefix))
+    };
+    const gif = {
+        id: "giphy-1",
+        url: "https://giphy.com/gifs/cat",
+        title: "Cat",
+        images: { fixed_height: { url: "https://media.giphy.com/cat.gif" } },
+        analytics: {
+            onload: { url: "https://media.giphy.com/analytics/onload" },
+            onsent: { url: "https://giphy.com/analytics/onsent" }
+        }
+    };
+    const http = {
+        get: async (url: string) => {
+            calls.push(url);
+            if (url.includes("/randomid?")) {
+                return { status: 200, contentType: "application/json", body: new Blob([JSON.stringify({ data: { random_id: "customer-123" } })]) };
+            }
+            if (url.includes("/gifs/search?")) {
+                return { status: 200, contentType: "application/json", body: new Blob([JSON.stringify({ data: [gif], pagination: { total_count: 42 } })]) };
+            }
+            return { status: 204, contentType: null, body: new Blob([]) };
+        }
+    };
+    const discord = {
+        getActiveChannelId: () => "channel-1",
+        sendMediaLink: async (channel: string, url: string) => { sent.push({ channel, url }); }
+    };
+    const service = new VesperGiphyService({ http, storage, discord, now: () => 123 });
+    const result = await service.search("api-key", "cats", 0, "pt");
+    assert.equal(result.ok, true);
+    if (!result.ok) return;
+    assert.equal(result.value.totalCount, 42);
+    assert.equal(result.value.items[0].id, "giphy-1");
+    assert.equal(values.get(VESPER_STORAGE_KEYS.giphyCustomerId), "customer-123");
+    const searchUrl = new URL(calls[1]);
+    assert.equal(searchUrl.searchParams.get("q"), "cats");
+    assert.equal(searchUrl.searchParams.get("limit"), "24");
+    assert.equal(searchUrl.searchParams.get("rating"), "pg-13");
+    assert.equal(searchUrl.searchParams.get("bundle"), "messaging_non_clips");
+    assert.equal(searchUrl.searchParams.get("lang"), "pt");
+    assert.equal(searchUrl.searchParams.get("customer_id"), "customer-123");
+    assert.equal(await service.track(result.value.items[0], "onload"), true);
+    const analyticsUrl = new URL(calls[2]);
+    assert.equal(analyticsUrl.searchParams.get("customer_id"), "customer-123");
+    assert.equal(analyticsUrl.searchParams.get("ts"), "123");
+    const sentResult = await service.sendToChat(result.value.items[0]);
+    assert.equal(sentResult.ok, true);
+    assert.deepEqual(sent, [{ channel: "channel-1", url: "https://giphy.com/gifs/cat" }]);
+    assert.equal(calls.length, 4);
+});
+
+test("GIPHY service reuses a stored customer ID and reports rate limits and rejected API keys", async () => {
+    const values = new Map<string, unknown>([[VESPER_STORAGE_KEYS.giphyCustomerId, "stored-customer"]]);
+    const storage = {
+        get: async <T>(key: string) => values.get(key) as T | undefined,
+        set: async <T>(key: string, value: T) => { values.set(key, value); },
+        delete: async (key: string) => { values.delete(key); },
+        keys: async (prefix = "") => [...values.keys()].filter(key => key.startsWith(prefix))
+    };
+    let status = 429;
+    let calls = 0;
+    const service = new VesperGiphyService({
+        storage,
+        discord: { getActiveChannelId: () => null, sendMediaLink: async () => {} },
+        now: () => 1,
+        http: {
+            get: async () => {
+                calls++;
+                return { status, contentType: "application/json", body: new Blob(["{}"]) };
+            }
+        }
+    });
+    const rateLimited = await service.search("api-key", "cat");
+    assert.equal(rateLimited.ok, false);
+    if (!rateLimited.ok) assert.equal(rateLimited.error.code, "rate-limit");
+    status = 401;
+    const rejected = await service.search("api-key", "cat");
+    assert.equal(rejected.ok, false);
+    if (!rejected.ok) assert.equal(rejected.error.code, "invalid-api-key");
+    assert.equal(calls, 2);
+});
+
+test("GIPHY service validates search terms and refuses unsafe share URLs or missing channels", async () => {
+    let calls = 0;
+    const service = new VesperGiphyService({
+        storage: createLibraryStorage().storage,
+        discord: { getActiveChannelId: () => null, sendMediaLink: async () => { calls++; } },
+        now: () => 1,
+        http: { get: async () => { calls++; return { status: 200, contentType: "application/json", body: new Blob(["{}"]) }; } }
+    });
+    const tooLong = await service.search("key", "x".repeat(51));
+    assert.equal(tooLong.ok, false);
+    if (!tooLong.ok) assert.equal(tooLong.error.code, "query-too-long");
+    const invalid = await service.sendToChat({ id: "x", url: "https://evil.example/gif" });
+    assert.equal(invalid.ok, false);
+    if (!invalid.ok) assert.equal(invalid.error.code, "invalid-share-url");
+    const missing = await service.sendToChat({ id: "x", url: "https://giphy.com/gifs/x" });
+    assert.equal(missing.ok, false);
+    if (!missing.ok) assert.equal(missing.error.code, "missing-channel");
+    assert.equal(calls, 0);
+});
+
+test("Vesper settings normalization validates every persisted option and clamps tile size", () => {
+    assert.deepEqual(normalizeVesperSettings(null), { ...DEFAULT_VESPER_SETTINGS });
+    const settings = normalizeVesperSettings({
+        language: "pt",
+        chatBarIcon: "folder",
+        enableCache: false,
+        instantSendModifier: "alt",
+        gridColumns: "6",
+        freeResize: true,
+        freeResizeTileMin: 999,
+        enableUiAnimations: false,
+        pauseGifPreviews: true,
+        giphyApiKey: "  custom-key  ",
+        maxCacheSize: "unlimited"
+    });
+    assert.deepEqual(settings, {
+        language: "pt",
+        chatBarIcon: "folder",
+        enableCache: false,
+        instantSendModifier: "alt",
+        gridColumns: "6",
+        freeResize: true,
+        freeResizeTileMin: 200,
+        enableUiAnimations: false,
+        pauseGifPreviews: true,
+        giphyApiKey: "custom-key",
+        maxCacheSize: "unlimited"
+    });
+    assert.equal(normalizeVesperSettings({ language: "xx", gridColumns: "99", maxCacheSize: "bad" }).language, "en");
+    assert.equal(normalizeVesperSettings({ language: "xx", gridColumns: "99", maxCacheSize: "bad" }).gridColumns, "3");
+    assert.equal(normalizeVesperSettings({ language: "xx", gridColumns: "99", maxCacheSize: "bad" }).maxCacheSize, "2048");
+});
+
+test("Vesper runtime wires lifecycle, shortcut, library saves, media cache, GIPHY, chat sending, and cleanup", async () => {
+    const values = new Map<string, unknown>();
+    const mediaValues = new Map<string, Blob>();
+    const storage = {
+        get: async <T>(key: string) => values.get(key) as T | undefined,
+        set: async <T>(key: string, value: T) => { values.set(key, value); },
+        delete: async (key: string) => { values.delete(key); },
+        keys: async (prefix = "") => [...values.keys()].filter(key => key.startsWith(prefix))
+    };
+    const media = {
+        get: async (key: string) => mediaValues.get(key),
+        set: async (key: string, blob: Blob) => { mediaValues.set(key, blob); },
+        delete: async (key: string) => { mediaValues.delete(key); }
+    };
+    let settingsValue: VesperSettings = { ...DEFAULT_VESPER_SETTINGS, giphyApiKey: "runtime-key" };
+    const listeners = new Set<(settings: VesperSettings) => void>();
+    const settings = {
+        read: () => settingsValue,
+        subscribe: (listener: (settings: VesperSettings) => void) => {
+            listeners.add(listener);
+            return () => { listeners.delete(listener); };
+        },
+        update: async (patch: Partial<VesperSettings>) => {
+            settingsValue = { ...settingsValue, ...patch };
+            for (const listener of listeners) listener(settingsValue);
+        }
+    };
+    const shortcut: { current?: () => void } = {};
+    let shortcutRemoved = 0;
+    let opened = 0;
+    let closed = 0;
+    const notices: string[] = [];
+    const sent: Array<{ channel: string; url: string }> = [];
+    const http = {
+        get: async (url: string) => {
+            if (url.includes("/randomid?")) {
+                return { status: 200, contentType: "application/json", body: new Blob([JSON.stringify({ data: { random_id: "runtime-customer" } })]) };
+            }
+            if (url.includes("/gifs/search?") || url.includes("/gifs/trending?")) {
+                return { status: 200, contentType: "application/json", body: new Blob([JSON.stringify({ data: [{ id: "runtime-gif", url: "https://giphy.com/gifs/runtime" }], pagination: { total_count: 1 } })]) };
+            }
+            return { status: 200, contentType: "image/gif", body: new Blob(["cached-gif"], { type: "image/gif" }) };
+        }
+    };
+    const host = {
+        storage,
+        media,
+        files: {
+            selectFiles: async () => null,
+            selectExportTarget: async () => null,
+            writeExport: async () => {},
+            readImport: async function* () {}
+        },
+        http,
+        discord: {
+            getActiveChannelId: () => "runtime-channel",
+            sendMediaLink: async (channelId: string, shareUrl: string) => { sent.push({ channel: channelId, url: shareUrl }); }
+        },
+        messages: { registerMessageContextMenu: () => () => {} },
+        ui: {
+            openManager: () => { opened++; },
+            closeManager: () => { closed++; },
+            notify: (message: string) => { notices.push(message); },
+            confirm: async () => true,
+            registerShortcut: (key: string, callback: () => void) => {
+                assert.equal(key, "Alt+G");
+                shortcut.current = callback;
+                return () => { shortcutRemoved++; shortcut.current = undefined; };
+            }
+        },
+        settings
+    };
+    const runtime = new VesperRuntime({
+        host,
+        createId: () => "runtime-entry",
+        fallbackName: () => "fallback",
+        now: () => 100
+    });
+    const started = await runtime.start();
+    assert.equal(started.started, true);
+    assert.deepEqual(started.library?.order, ["Favorites 1", "Favorites 2"]);
+    assert.equal(typeof shortcut.current, "function");
+    shortcut.current?.();
+    assert.equal(opened, 1);
+
+    const saved = await runtime.saveGif("Favorites 1", {
+        shareSrc: "https://giphy.com/gifs/runtime",
+        mediaSrc: "https://media.example/runtime.gif",
+        name: "Runtime GIF"
+    });
+    assert.equal(saved.saved, true);
+    if (saved.saved) assert.equal(saved.cacheAttempted, true);
+    const cached = await runtime.cacheMedia("https://media.example/runtime.gif");
+    assert.equal(cached.ok, true);
+    assert.notEqual(await runtime.mediaCache.get("https://media.example/runtime.gif"), null);
+
+    const search = await runtime.searchGiphy("runtime");
+    assert.equal(search.ok, true);
+    const sentResult = await runtime.sendGif("https://giphy.com/gifs/runtime");
+    assert.equal(sentResult, true);
+    assert.deepEqual(sent, [{ channel: "runtime-channel", url: "https://giphy.com/gifs/runtime" }]);
+
+    await runtime.updateSettings({ pauseGifPreviews: true });
+    assert.equal(runtime.snapshot().settings.pauseGifPreviews, true);
+    assert.equal(await runtime.removeGif("Favorites 1", "runtime-entry"), true);
+    assert.equal(await runtime.mediaCache.get("https://media.example/runtime.gif"), null);
+
+    runtime.stop();
+    assert.equal(runtime.snapshot().started, false);
+    assert.equal(runtime.snapshot().library, null);
+    assert.equal(shortcutRemoved, 1);
+    assert.equal(closed, 1);
+    assert.equal(await runtime.sendGif("https://giphy.com/gifs/runtime"), false);
+    assert.equal(notices.length, 0);
+});
+
+test("legacy cache migration service discovers and migrates v1 metadata/blob pairs from storage", async () => {
+    const src = "https://media.example/indexed-old.gif";
+    const oldKey = hashLegacyMediaUrl(src);
+    const metadataKey = VESPER_STORAGE_KEYS.mediaCacheLegacyMetadataPrefix + oldKey;
+    const dataKey = VESPER_STORAGE_KEYS.mediaCacheLegacyDataPrefix + oldKey;
+    const values = new Map<string, unknown>([
+        [metadataKey, { cachedAt: 42, mimeType: "image/gif", loopsForever: false }],
+        [dataKey, new Blob(["legacy-indexed"], { type: "image/gif" })]
+    ]);
+    const blobs = new Map<string, Blob>();
+    const storage = {
+        get: async <T>(key: string) => values.get(key) as T | undefined,
+        set: async <T>(key: string, value: T) => { values.set(key, value); },
+        delete: async (key: string) => { values.delete(key); },
+        keys: async (prefix = "") => [...values.keys()].filter(key => key.startsWith(prefix))
+    };
+    const media = {
+        get: async (key: string) => blobs.get(key),
+        set: async (key: string, blob: Blob) => { blobs.set(key, blob); },
+        delete: async (key: string) => { blobs.delete(key); }
+    };
+    const result = await runVesperLegacyCacheMigrations({
+        storage, media,
+        folders: { Favorites: [{ id: "x", shareSrc: src, mediaSrc: src, name: "Old", addedAt: 1 }] },
+        now: () => 100, isRunCurrent: () => true, isLibraryLoaded: () => true,
+        decodeDataUrl: () => { throw new Error("not needed for v1"); }
+    });
+    assert.equal(result.indexMigration?.migrated, 1);
+    assert.equal(result.indexMigration?.writeFailed, false);
+    assert.equal(values.has(metadataKey), false);
+    assert.equal(values.has(dataKey), false);
+    const currentKey = hashMediaUrl(src);
+    assert.equal((await media.get(VESPER_STORAGE_KEYS.mediaCacheDataPrefix + currentKey))?.size, 14);
+    const currentMetadata = values.get(VESPER_STORAGE_KEYS.mediaCacheMetadataPrefix + currentKey) as { cachedAt: number; loopsForever: boolean };
+    assert.equal(currentMetadata.cachedAt, 42);
+    assert.equal(currentMetadata.loopsForever, false);
+});
+
+test("legacy cache migration service converts the oldest monolithic record after indexed records", async () => {
+    const src = "https://media.example/monolithic-old.gif";
+    const oldKey = hashLegacyMediaUrl(src);
+    const legacyBlobKey = VESPER_STORAGE_KEYS.mediaCacheLegacyBlob;
+    const values = new Map<string, unknown>([[legacyBlobKey, {
+        [oldKey]: { dataUrl: "data:image/gif;base64,AQID", cachedAt: 8, loopsForever: true }
+    }]]);
+    const blobs = new Map<string, Blob>();
+    const storage = {
+        get: async <T>(key: string) => values.get(key) as T | undefined,
+        set: async <T>(key: string, value: T) => { values.set(key, value); },
+        delete: async (key: string) => { values.delete(key); },
+        keys: async (prefix = "") => [...values.keys()].filter(key => key.startsWith(prefix))
+    };
+    const media = {
+        get: async (key: string) => blobs.get(key),
+        set: async (key: string, blob: Blob) => { blobs.set(key, blob); },
+        delete: async (key: string) => { blobs.delete(key); }
+    };
+    const result = await runVesperLegacyCacheMigrations({
+        storage, media,
+        folders: { Favorites: [{ id: "x", shareSrc: src, mediaSrc: src, name: "Old", addedAt: 1 }] },
+        now: () => 100, isRunCurrent: () => true, isLibraryLoaded: () => true,
+        decodeDataUrl: () => new Blob([new Uint8Array([1, 2, 3])], { type: "image/gif" })
+    });
+    assert.equal(result.monolithicMigration?.migrated, 1);
+    assert.equal(result.monolithicMigration?.writeFailed, false);
+    assert.equal(values.has(legacyBlobKey), false);
+    const currentKey = hashMediaUrl(src);
+    const metadata = values.get(VESPER_STORAGE_KEYS.mediaCacheMetadataPrefix + currentKey) as { cachedAt: number; loopsForever: boolean };
+    assert.equal(metadata.cachedAt, 8);
+    assert.equal(metadata.loopsForever, true);
+    assert.equal((await media.get(VESPER_STORAGE_KEYS.mediaCacheDataPrefix + currentKey))?.size, 3);
+});
+
+test("legacy cache migration service stops after indexed write failure and retains old records", async () => {
+    const src = "https://media.example/write-failure.gif";
+    const oldKey = hashLegacyMediaUrl(src);
+    const metadataKey = VESPER_STORAGE_KEYS.mediaCacheLegacyMetadataPrefix + oldKey;
+    const dataKey = VESPER_STORAGE_KEYS.mediaCacheLegacyDataPrefix + oldKey;
+    const values = new Map<string, unknown>([
+        [metadataKey, { cachedAt: 1, mimeType: "image/gif" }],
+        [dataKey, new Blob(["old"], { type: "image/gif" })],
+        [VESPER_STORAGE_KEYS.mediaCacheLegacyBlob, { another: { dataUrl: "data:image/gif;base64,AQ==" } }]
+    ]);
+    const blobs = new Map<string, Blob>();
+    const storage = {
+        get: async <T>(key: string) => values.get(key) as T | undefined,
+        set: async <T>(key: string, value: T) => {
+            if (key.startsWith(VESPER_STORAGE_KEYS.mediaCacheMetadataPrefix)) throw new Error("quota");
+            values.set(key, value);
+        },
+        delete: async (key: string) => { values.delete(key); },
+        keys: async (prefix = "") => [...values.keys()].filter(key => key.startsWith(prefix))
+    };
+    const media = {
+        get: async (key: string) => blobs.get(key),
+        set: async (key: string, blob: Blob) => { blobs.set(key, blob); },
+        delete: async (key: string) => { blobs.delete(key); }
+    };
+    const result = await runVesperLegacyCacheMigrations({
+        storage, media,
+        folders: { Favorites: [{ id: "x", shareSrc: src, mediaSrc: src, name: "Old", addedAt: 1 }] },
+        now: () => 100, isRunCurrent: () => true, isLibraryLoaded: () => true,
+        decodeDataUrl: () => new Blob(["unused"])
+    });
+    assert.equal(result.indexMigration?.writeFailed, true);
+    assert.equal(result.skipped, true);
+    assert.equal(values.has(metadataKey), true);
+    assert.equal(values.has(dataKey), true);
+    assert.equal(values.has(VESPER_STORAGE_KEYS.mediaCacheLegacyBlob), true);
+    assert.equal(result.monolithicMigration, null);
+});
+
+test("legacy cache migration service does not discard source data for metadata-only current records", async () => {
+    const src = "https://media.example/partial-current.gif";
+    const oldKey = hashLegacyMediaUrl(src);
+    const legacyMetadataKey = VESPER_STORAGE_KEYS.mediaCacheLegacyMetadataPrefix + oldKey;
+    const legacyDataKey = VESPER_STORAGE_KEYS.mediaCacheLegacyDataPrefix + oldKey;
+    const currentKey = hashMediaUrl(src);
+    const currentMetadataKey = VESPER_STORAGE_KEYS.mediaCacheMetadataPrefix + currentKey;
+    const values = new Map<string, unknown>([
+        [legacyMetadataKey, { cachedAt: 1, mimeType: "image/gif" }],
+        [legacyDataKey, new Blob(["legacy"], { type: "image/gif" })],
+        [currentMetadataKey, { cachedAt: 2, size: 6, mimeType: "image/gif", src }]
+    ]);
+    const blobs = new Map<string, Blob>();
+    const storage = {
+        get: async <T>(key: string) => values.get(key) as T | undefined,
+        set: async <T>(key: string, value: T) => { values.set(key, value); },
+        delete: async (key: string) => { values.delete(key); },
+        keys: async (prefix = "") => [...values.keys()].filter(key => key.startsWith(prefix))
+    };
+    const media = {
+        get: async (key: string) => blobs.get(key),
+        set: async (key: string, blob: Blob) => { blobs.set(key, blob); },
+        delete: async (key: string) => { blobs.delete(key); }
+    };
+    const result = await runVesperLegacyCacheMigrations({
+        storage, media,
+        folders: { Favorites: [{ id: "x", shareSrc: src, mediaSrc: src, name: "Old", addedAt: 1 }] },
+        now: () => 100, isRunCurrent: () => true, isLibraryLoaded: () => true,
+        decodeDataUrl: () => new Blob(["unused"])
+    });
+    assert.equal(result.indexMigration?.writeFailed, true);
+    assert.equal(values.has(legacyMetadataKey), true);
+    assert.equal(values.has(legacyDataKey), true);
+    assert.equal(values.has(currentMetadataKey), true);
+});
+
+test("manager controller exposes a live view model and performs folder, selection, move, and delete actions", async () => {
+    const initial = {
+        A: [
+            { id: "a1", shareSrc: "https://giphy.com/gifs/a1", mediaSrc: "https://media.example/a1.gif", name: "Alpha", addedAt: 1 },
+            { id: "a2", shareSrc: "https://giphy.com/gifs/a2", mediaSrc: "https://media.example/a2.gif", name: "Beta", addedAt: 2 }
+        ],
+        B: []
+    };
+    const libraryStorage = createLibraryStorage({
+        [VESPER_STORAGE_KEYS.library]: initial,
+        [VESPER_STORAGE_KEYS.folderOrder]: ["A", "B"]
+    });
+    const mediaValues = new Map<string, Blob>();
+    const media = {
+        get: async (key: string) => mediaValues.get(key),
+        set: async (key: string, blob: Blob) => { mediaValues.set(key, blob); },
+        delete: async (key: string) => { mediaValues.delete(key); }
+    };
+    let mounted: { getSnapshot(): { activeFolder: string | null }; dispatch(action: unknown): Promise<boolean> } | null = null;
+    const settingsValue: VesperSettings = { ...DEFAULT_VESPER_SETTINGS };
+    const listeners = new Set<(settings: VesperSettings) => void>();
+    const host = {
+        storage: libraryStorage.storage,
+        media,
+        files: {
+            selectFiles: async () => null,
+            selectExportTarget: async () => null,
+            writeExport: async () => {},
+            readImport: async function* () {}
+        },
+        http: { get: async () => ({ status: 200, contentType: "image/gif", body: new Blob(["gif"]) }) },
+        discord: { getActiveChannelId: () => "channel", sendMediaLink: async () => {} },
+        messages: { registerMessageContextMenu: () => () => {} },
+        ui: {
+            openManager: (controller: typeof mounted extends infer _T ? any : never) => { mounted = controller; },
+            closeManager: () => {},
+            notify: () => {},
+            confirm: async () => true,
+            registerShortcut: () => () => {}
+        },
+        settings: {
+            read: () => settingsValue,
+            subscribe: (listener: (settings: VesperSettings) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+            update: async () => {}
+        }
+    };
+    const runtime = new VesperRuntime({
+        host,
+        createId: () => "new-id",
+        fallbackName: () => "fallback",
+        now: () => 10
+    });
+    await runtime.start();
+    assert.equal(runtime.openManager(), true);
+    assert.notEqual(mounted, null);
+    const controller = runtime.manager;
+    const snapshots: string[] = [];
+    const unsubscribe = controller.subscribe(snapshot => snapshots.push(snapshot.activeFolder ?? "none"));
+    assert.equal(controller.getSnapshot().activeFolder, "A");
+    assert.equal(await controller.dispatch({ type: "set-search", query: "alpha" }), true);
+    assert.deepEqual(controller.getSnapshot().visibleEntries.map(entry => entry.id), ["a1"]);
+    assert.equal(await controller.dispatch({ type: "set-search", query: "" }), true);
+    assert.equal(await controller.dispatch({ type: "toggle-selection", id: "a1" }), true);
+    assert.equal(await controller.dispatch({ type: "toggle-selection", id: "a2" }), true);
+    assert.equal(await controller.dispatch({ type: "move-selected", folder: "B" }), true);
+    assert.equal(runtime.snapshot().library?.folders.A.length, 0);
+    assert.equal(runtime.snapshot().library?.folders.B.length, 2);
+    assert.equal(await controller.dispatch({ type: "set-active-folder", folder: "B" }), true);
+    assert.equal(await controller.dispatch({ type: "toggle-selection", id: "a1" }), true);
+    assert.equal(await controller.dispatch({ type: "delete-selected" }), true);
+    assert.equal(runtime.snapshot().library?.folders.B.length, 1);
+    assert.equal(await controller.dispatch({ type: "rename-folder", folder: "B", newName: "Renamed" }), true);
+    assert.equal(controller.getSnapshot().activeFolder, "Renamed");
+    assert.equal(await controller.dispatch({ type: "create-folder", name: "C" }), true);
+    assert.equal(controller.getSnapshot().activeFolder, "C");
+    assert.equal(snapshots.includes("Renamed"), true);
+    unsubscribe();
+    runtime.stop();
+    assert.equal(await controller.dispatch({ type: "create-folder", name: "After stop" }), false);
+});
+
+test("runtime registers message and chat-bar hooks, saves message GIFs, and imports native favorites partially", async () => {
+    const initial = {
+        Favorites: [{
+            id: "already",
+            shareSrc: "https://giphy.com/gifs/already",
+            mediaSrc: "https://media.example/already.gif",
+            name: "Already",
+            addedAt: 1
+        }]
+    };
+    const libraryStorage = createLibraryStorage({
+        [VESPER_STORAGE_KEYS.library]: initial,
+        [VESPER_STORAGE_KEYS.folderOrder]: ["Favorites"]
+    });
+    const blobs = new Map<string, Blob>();
+    const media = {
+        get: async (key: string) => blobs.get(key),
+        set: async (key: string, blob: Blob) => { blobs.set(key, blob); },
+        delete: async (key: string) => { blobs.delete(key); }
+    };
+    let messageHandler: ((context: { messageId: string; channelId: string; shareUrl: string; mediaUrl: string; displayName?: string }) => void) | null = null;
+    let messageDisposals = 0;
+    let chatBarDisposals = 0;
+    const chatIcons: string[] = [];
+    let settingsValue: VesperSettings = { ...DEFAULT_VESPER_SETTINGS };
+    const settingsListeners = new Set<(value: VesperSettings) => void>();
+    const host = {
+        storage: libraryStorage.storage,
+        media,
+        files: {
+            selectFiles: async () => null,
+            selectExportTarget: async () => null,
+            writeExport: async () => {},
+            readImport: async function* () {}
+        },
+        http: { get: async () => ({ status: 200, contentType: "image/gif", body: new Blob(["gif"], { type: "image/gif" }) }) },
+        discord: { getActiveChannelId: () => "channel", sendMediaLink: async () => {} },
+        messages: {
+            registerMessageContextMenu: (handler: typeof messageHandler extends infer _T ? any : never) => {
+                messageHandler = handler;
+                return () => { messageDisposals++; messageHandler = null; };
+            },
+            async *readNativeFavorites() {
+                yield { messageId: "1", channelId: "c", shareUrl: "https://giphy.com/gifs/already", mediaUrl: "https://media.example/already.gif" };
+                yield { messageId: "2", channelId: "c", shareUrl: "https://giphy.com/gifs/imported", mediaUrl: "https://media.example/imported.gif", displayName: "Imported" };
+                yield { messageId: "3", channelId: "c", shareUrl: "not-a-url", mediaUrl: "https://media.example/bad.gif" };
+                throw new Error("interrupted native favorites read");
+            }
+        },
+        ui: {
+            openManager: () => {},
+            closeManager: () => {},
+            notify: () => {},
+            confirm: async () => true,
+            registerShortcut: () => () => {},
+            registerChatBarButton: (_callback: () => void, icon: "gorilla" | "folder" | "gif") => {
+                chatIcons.push(icon);
+                return () => { chatBarDisposals++; };
+            }
+        },
+        settings: {
+            read: () => settingsValue,
+            subscribe: (listener: (value: VesperSettings) => void) => { settingsListeners.add(listener); return () => { settingsListeners.delete(listener); }; },
+            update: async (patch: Partial<VesperSettings>) => {
+                settingsValue = { ...settingsValue, ...patch };
+                for (const listener of settingsListeners) listener(settingsValue);
+            }
+        }
+    };
+    const runtime = new VesperRuntime({
+        host,
+        createId: (() => { let id = 0; return () => "favorite-" + (++id); })(),
+        fallbackName: () => "GIF",
+        now: () => 10
+    });
+    await runtime.start();
+    assert.equal(runtime.manager.getSnapshot().nativeFavoritesAvailable, true);
+    assert.equal(typeof messageHandler, "function");
+    assert.deepEqual(chatIcons, ["gorilla"]);
+
+    const messageSave = await runtime.saveMessageToFolder({
+        messageId: "message-1",
+        channelId: "channel-1",
+        shareUrl: "https://giphy.com/gifs/context",
+        mediaUrl: "https://media.example/context.gif",
+        displayName: "Context GIF"
+    }, "Favorites");
+    assert.equal(messageSave.saved, true);
+
+    const imported = await runtime.importNativeFavorites("Favorites");
+    assert.equal(imported.available, true);
+    assert.equal(imported.complete, false);
+    assert.equal(imported.imported, 1);
+    assert.equal(imported.skipped, 2);
+    assert.equal(imported.failed, 1);
+    assert.equal(runtime.snapshot().library?.folders.Favorites.length, 3);
+
+    await runtime.updateSettings({ chatBarIcon: "folder" });
+    assert.deepEqual(chatIcons, ["gorilla", "folder"]);
+    assert.equal(chatBarDisposals, 1);
+    runtime.stop();
+    assert.equal(messageDisposals, 1);
+    assert.equal(chatBarDisposals, 2);
 });

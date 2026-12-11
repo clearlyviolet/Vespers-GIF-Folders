@@ -56,7 +56,7 @@ Progress: **in progress**. The first host-independent module is committed at `pl
 - [x] Extract stable storage identifiers and pure current/v2/v1/default library-source precedence into `core/persistence.ts`; preserve existing key names and migration order.\n- [ ] Keep binary decoding, Blob creation, storage transactions, concurrency, and migration scheduling in the eventual Phoenix host adapter.
 - [ ] Keep platform adapters responsible for persistence and UI integration.
 
-The portable core now has 38 passing automated tests, and both the core and test suite pass strict TypeScript checks in the local Equicord development workspace. Actual storage I/O, binary migration, and Phoenix integration remain unimplemented until the host API is verifiable.\n\n### Phase 2 - Phoenix adapter and UI
+The portable core now has 77 passing automated tests, and both the core and test suite pass strict TypeScript checks in the local Equicord development workspace. Portable storage and migration services now have in-memory regression coverage; actual Phoenix API integration and real-client storage QA remain blocked until the host API is verifiable.\n\n### Phase 2 - Phoenix adapter and UI
 - Implement Phoenix lifecycle and settings integration.
 - Implement local persistence and media-cache access using supported APIs only.
 - Rebuild the manager UI using the Phoenix-supported UI framework.
@@ -122,7 +122,7 @@ Fontes oficiais:
 
 ### Fase 1 - Separação da lógica reutilizável
 - [x] Extrair modelos de dados, operações de pastas, validação de importação/exportação, comparação de duplicatas e tratamento das respostas GIPHY do código específico de React/Discord.
-- [x] Criar 38 testes automatizados para compatibilidade dos backups, pastas, cache, GIPHY, migração e persistência; todos passam.
+- [x] Criar 77 testes automatizados para compatibilidade dos backups, pastas, cache, GIPHY, migração e persistência; todos passam.
 - [x] Verificar o núcleo e a suíte de testes com TypeScript em modo estrito.
 - [x] Centralizar as chaves de armazenamento existentes e preservar a prioridade de migração atual/v2/v1/padrão.
 - [x] Extrair a construção do backup JSON v2 sem dependências de host.
@@ -166,3 +166,23 @@ A API de plugins do Phoenix ainda não foi publicada como um contrato estável e
 - [x] Verify new media byte-for-byte before removing legacy keys; retain old records on read, write, or verification failure.
 - [x] Reject oversized legacy data URLs before allocating decoded bytes and avoid overwriting a current cache write that races migration.
 - [ ] Bind these Vesper-owned ports to verified Phoenix storage APIs and test migration against a copy of real user data.
+
+### Phase 1 addition: portable persistence services
+- [x] Add a storage-backed library service preserving current/v2/v1 migration precedence, legacy URL normalization, folder order, and special folder names.
+- [x] Verify folder/order saves and roll back partial writes.
+- [x] Add a media-cache service for on-demand reads, verified writes, replacement rollback, LRU updates, byte-budget eviction, and pinned media.
+- [x] Cover the services with in-memory adapter tests and strict TypeScript checks.
+- [ ] Bind these services to the actual Phoenix storage/network APIs and test with a real Phoenix client and a copy of real user data.
+
+### Phase 1 addition: runtime and service orchestration
+- [x] Compose library, media cache, backup, GIPHY, and settings services behind a Vesper-owned runtime coordinator.
+- [x] Register and release the Alt+G shortcut through the host contract; clean up settings subscriptions and UI lifecycle on stop.
+- [x] Discover and migrate legacy cache formats only after the saved library has loaded.
+- [x] Reach 75 passing portable regression tests with strict TypeScript checks.
+- [ ] Implement the concrete Equicord Phoenix host adapter from a published SDK and verify the plugin inside a real Discord client.
+
+### Phase 1 addition: manager and message workflows
+- [x] Provide a subscribable manager controller with typed actions for folder management, local search, selection, bulk move/delete, sending, and caching.
+- [x] Define Vesper-owned host contracts for message context-menu registration, a chat-bar button, and optional native-favorites reading.
+- [x] Wire runtime startup/shutdown to register and release those host hooks, and preserve partial native-favorites imports.
+- [ ] Implement these contracts against published Phoenix UI, message-menu, and Discord-favorites APIs when the upstream SDK exposes them.
