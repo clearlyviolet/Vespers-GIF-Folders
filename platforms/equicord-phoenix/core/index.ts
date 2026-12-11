@@ -13,3 +13,5 @@ export * from "./backup-stream";
 export * from "./backup-stream-import";
 export * from "./backup-stream-export";
 export * from "./media-cache-migration-runner";
+
+export * from "./media-cache-migration-adapter";

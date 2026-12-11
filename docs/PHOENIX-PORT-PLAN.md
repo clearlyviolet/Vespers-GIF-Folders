@@ -159,3 +159,10 @@ O núcleo portátil agora tem 38 testes automatizados aprovados. A integração 
 A API de plugins do Phoenix ainda não foi publicada como um contrato estável e documentado para terceiros. A implementação legada depende de componentes React, descoberta de módulos via Webpack, recursos Electron/Node e APIs de plugins no estilo Vencord. Reutilizar essas chamadas no Phoenix sem equivalentes confirmados produziria um port não funcional ou inseguro.
 
 **Próximo requisito do upstream:** um repositório público do Phoenix/Equicord ou uma revisão do SDK de desenvolvimento contendo o trait/API de plugins, plugins de exemplo, recursos de armazenamento e contratos de integração de interface. Assim que estiver disponível, a implementação deve usar essa revisão exata e fixá-la no workflow de compilação.
+
+### Phase 1 addition: legacy cache storage bridge
+- [x] Connect the sequential migration runner to the Vesper-owned key/value and media-store contracts.
+- [x] Read legacy v1 metadata/blob pairs and older data-URL records; require host-supplied decoding.
+- [x] Verify new media byte-for-byte before removing legacy keys; retain old records on read, write, or verification failure.
+- [x] Reject oversized legacy data URLs before allocating decoded bytes and avoid overwriting a current cache write that races migration.
+- [ ] Bind these Vesper-owned ports to verified Phoenix storage APIs and test migration against a copy of real user data.
