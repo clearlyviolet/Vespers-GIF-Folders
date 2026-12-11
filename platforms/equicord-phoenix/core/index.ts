@@ -4,3 +4,5 @@ export * from "./library";
 export * from "./folders";
 export * from "./media-cache";
 export * from "./giphy";
+
+export * from "./media-cache-migration";
