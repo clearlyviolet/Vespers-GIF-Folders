@@ -26,7 +26,7 @@ export function orderedFolderNames(folders: VesperFolderMap, order: readonly str
 
 export function createFolder(state: VesperLibraryState, rawName: string): VesperLibraryChange {
     const name = rawName.trim();
-    if (!name || name in state.folders) {
+    if (!name || Object.prototype.hasOwnProperty.call(state.folders, name)) {
         return { state, changed: false };
     }
     return {
@@ -45,7 +45,7 @@ export function renameFolder(
 ): VesperLibraryChange {
     const newName = rawNewName.trim();
     if (!newName || !Object.prototype.hasOwnProperty.call(state.folders, oldName)
-        || newName in state.folders) {
+        || Object.prototype.hasOwnProperty.call(state.folders, newName)) {
         return { state, changed: false };
     }
 
