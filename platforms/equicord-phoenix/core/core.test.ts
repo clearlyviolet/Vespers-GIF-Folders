@@ -149,8 +149,8 @@ test("legacy URL index refuses ambiguous hash collisions", () => {
     const urls = ["a", "a", "b"];
     const index = indexLegacyMediaUrls(urls);
     assert.equal(index.get(hashLegacyMediaUrl("a")), "a");
-    const collision = indexLegacyMediaUrls(["Aa", "BB"]);
-    assert.equal(collision.get(hashLegacyMediaUrl("Aa")), null);
+    const collision = indexLegacyMediaUrls(["aab", "abA"]);
+    assert.equal(collision.get(hashLegacyMediaUrl("aab")), null);
 });
 
 test("GIPHY parsing tolerates malformed records and normalizes pagination", () => {
