@@ -42,9 +42,15 @@ Upstream status:
 - Build a minimal no-op plugin against the real SDK before moving application code.
 
 ### Phase 1 - Separate reusable logic
-- Extract data models, folder operations, import/export validation, duplicate matching, and GIPHY response handling from React/Discord-specific code.
-- Add tests for backup compatibility and data migration.
-- Keep platform adapters responsible for persistence and UI integration.
+
+Progress: **in progress**. The first host-independent module is committed at `platforms/equicord-phoenix/core/library.ts`.
+
+- [x] Extract portable library types and backup/entry parsing helpers.
+- [x] Preserve legacy `originalSrc` / `src` backup compatibility and the existing duplicate matching rules.
+- [x] Document a backup regression matrix in `platforms/equicord-phoenix/core/README.md`.
+- [ ] Add executable tests once a lightweight test harness is established for this source-only repository.
+- [ ] Extract folder operations, cache metadata/migration, and GIPHY response handling.
+- [ ] Keep platform adapters responsible for persistence and UI integration.
 
 ### Phase 2 - Phoenix adapter and UI
 - Implement Phoenix lifecycle and settings integration.
