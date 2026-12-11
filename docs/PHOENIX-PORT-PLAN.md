@@ -131,7 +131,10 @@ Fontes oficiais:
 - [x] Extrair o planejamento de importação por pasta, preservando URLs legadas, IDs novos, data de importação e deduplicação sem mutar a biblioteca.
 - [ ] Manter os adaptadores de plataforma responsáveis pela persistência e integração da interface.
 
-O núcleo portátil agora tem 15 testes automatizados aprovados. A integração real com armazenamento, migração binária e Phoenix continua pendente até que as APIs do host possam ser verificadas.
+O núcleo portátil agora tem 22 testes automatizados aprovados. A integração real com armazenamento, migração binária e Phoenix continua pendente até que as APIs do host possam ser verificadas.
+
+- [x] Extrair um leitor incremental de valores JSON para backups grandes, com suporte a UTF-8 fragmentado e estruturas aninhadas.
+- [x] Extrair um parser incremental do envelope de backup, entregando cada entrada ao adaptador sem carregar a biblioteca inteira na memória.
 
 ### Fase 2 - Adaptador e interface Phoenix
 - Implementar integração com o ciclo de vida e as configurações do Phoenix.

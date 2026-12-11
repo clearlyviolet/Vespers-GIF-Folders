@@ -289,3 +289,121 @@ test("backup import planning regenerates IDs, timestamps entries, and skips fold
     });
     assert.equal(existing.length, 1);
 });
+
+function byteChunkStream(value: string, chunkSize: number): ReadableStream<Uint8Array> {
+    const bytes = new TextEncoder().encode(value);
+    let offset = 0;
+    return new ReadableStream<Uint8Array>({
+        pull(controller) {
+            if (offset >= bytes.length) {
+                controller.close();
+                return;
+            }
+            const end = Math.min(offset + chunkSize, bytes.length);
+            controller.enqueue(bytes.slice(offset, end));
+            offset = end;
+        }
+    });
+}
+
+test("JSON stream reader parses values split across single-byte UTF-8 chunks", async () => {
+    const { JsonStreamReader } = await import("./json-stream.js");
+    const reader = new JsonStreamReader(byteChunkStream('  {"text":"Violet 🌙 \\"quoted\\"","items":[1,true,null,{"x":"ç"}]}  ', 1));
+    await reader.expect("{");
+    assert.equal(JSON.parse(await reader.readValueRaw()), "text");
+    await reader.expect(":");
+    assert.equal(JSON.parse(await reader.readValueRaw()), 'Violet 🌙 "quoted"');
+    await reader.expect(",");
+    assert.equal(JSON.parse(await reader.readValueRaw()), "items");
+    await reader.expect(":");
+    assert.deepEqual(JSON.parse(await reader.readValueRaw()), [1, true, null, { x: "ç" }]);
+    await reader.expect("}");
+    assert.equal(await reader.peek(), "");
+    await reader.cancel();
+});
+
+test("JSON stream reader preserves delimiters inside strings and nested composites", async () => {
+    const { JsonStreamReader } = await import("./json-stream.js");
+    const raw = `{"nested":[{"value":"}, ]"},[1,2,3]],"tail":false}`;
+    const reader = new JsonStreamReader(byteChunkStream(raw, 3));
+    assert.deepEqual(JSON.parse(await reader.readValueRaw()), JSON.parse(raw));
+    assert.equal(await reader.peek(), "");
+    await reader.cancel();
+});
+
+test("JSON stream reader reads primitive values at EOF and separates following tokens", async () => {
+    const { JsonStreamReader } = await import("./json-stream.js");
+    const reader = new JsonStreamReader(byteChunkStream('true, -12.5e+2 ]', 2));
+    assert.equal(JSON.parse(await reader.readValueRaw()), true);
+    await reader.expect(",");
+    assert.equal(JSON.parse(await reader.readValueRaw()), -1250);
+    await reader.expect("]");
+    assert.equal(await reader.peek(), "");
+    await reader.cancel();
+
+    const eofReader = new JsonStreamReader(byteChunkStream("false", 1));
+    assert.equal(JSON.parse(await eofReader.readValueRaw()), false);
+    assert.equal(await eofReader.peek(), "");
+    await eofReader.cancel();
+});
+
+test("JSON stream reader rejects malformed, empty, and unterminated values", async () => {
+    const { JsonStreamReader } = await import("./json-stream.js");
+    const mismatched = new JsonStreamReader(byteChunkStream("{]", 1));
+    await assert.rejects(() => mismatched.readValueRaw(), /Mismatched JSON brackets/);
+    await mismatched.cancel();
+
+    const unterminated = new JsonStreamReader(byteChunkStream('"unfinished', 2));
+    await assert.rejects(() => unterminated.readValueRaw(), /Unterminated JSON string/);
+    await unterminated.cancel();
+
+    const empty = new JsonStreamReader(byteChunkStream(",", 1));
+    await assert.rejects(() => empty.readValueRaw(), /Expected JSON value/);
+    await empty.cancel();
+});
+
+test("streaming backup parser emits entries incrementally and skips unknown legacy fields", async () => {
+    const { readVesperBackupStream } = await import("./backup-stream.js");
+    const folders: string[] = [];
+    const entries: Array<[string, unknown]> = [];
+    const json = '{"type":"GifFoldersExport","extra":{"large":[1,2,3]},"folders":{"A":[{"shareSrc":"a"},null],"Skip":null,"B":[]}}';
+    const result = await readVesperBackupStream(byteChunkStream(json, 2), {
+        onFolder: name => { folders.push(name); },
+        onEntry: (folder, entry) => { entries.push([folder, entry]); }
+    });
+    assert.deepEqual(result, { folderCount: 2, entryCount: 2 });
+    assert.deepEqual(folders, ["A", "B"]);
+    assert.deepEqual(entries, [["A", { shareSrc: "a" }], ["A", null]]);
+});
+
+test("streaming backup parser rejects duplicate or missing folders and trailing content", async () => {
+    const { readVesperBackupStream } = await import("./backup-stream.js");
+    const handlers = { onEntry: () => undefined };
+    await assert.rejects(
+        () => readVesperBackupStream(byteChunkStream('{"folders":{},"folders":{}}', 4), handlers),
+        /Duplicate folders property/
+    );
+    await assert.rejects(
+        () => readVesperBackupStream(byteChunkStream('{"type":"backup"}', 4), handlers),
+        /Missing folders property/
+    );
+    await assert.rejects(
+        () => readVesperBackupStream(byteChunkStream('{"folders":{}} true', 4), handlers),
+        /Unexpected content after JSON export/
+    );
+});
+
+test("streaming backup parser propagates handler failures without hiding partial progress", async () => {
+    const { readVesperBackupStream } = await import("./backup-stream.js");
+    const seen: unknown[] = [];
+    await assert.rejects(
+        () => readVesperBackupStream(byteChunkStream('{"folders":{"A":[1,2,3]}}', 1), {
+            onEntry: (_folder, entry) => {
+                seen.push(entry);
+                if (entry === 2) throw new Error("host write failed");
+            }
+        }),
+        /host write failed/
+    );
+    assert.deepEqual(seen, [1, 2]);
+});
