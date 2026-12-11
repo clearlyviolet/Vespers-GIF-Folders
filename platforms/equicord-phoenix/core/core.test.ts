@@ -82,7 +82,7 @@ test("folder operations are immutable and preserve entry identity", () => {
     const created = createFolder(original, " C ");
     assert.equal(created.changed, true);
     assert.deepEqual(created.state.order, ["A", "B", "C"]);
-    assert.equal(original.folders.C, undefined);
+    assert.equal(Object.hasOwn(original.folders, "C"), false);
 
     const renamed = renameFolder(created.state, "C", "New");
     assert.deepEqual(renamed.state.order, ["A", "B", "New"]);
