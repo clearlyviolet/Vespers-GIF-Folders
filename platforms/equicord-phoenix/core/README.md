@@ -7,6 +7,8 @@ Discord internals, React, Electron, or any Equicord/Vencord module.
 
 - `library.ts`: portable library types, tolerant backup inspection, imported-entry
   normalization, and duplicate checks.
+- `folders.ts`: immutable folder creation/rename/delete/reorder and entry move/reorder
+  operations. Persistence, notifications, cache cleanup, and UI remain host duties.
 
 ## Compatibility rules captured
 
@@ -38,6 +40,18 @@ Discord internals, React, Electron, or any Equicord/Vencord module.
 - Folder property whose value is not an array (skip that folder, do not crash).
 - Unknown top-level properties and missing type/version fields.
 - Invalid or oversized embedded data (must not damage the saved library).
+
+## Folder-operation regression cases
+
+- Folder names are trimmed; empty and duplicate names are rejected.
+- Renaming preserves entry arrays and the folder's visible position.
+- Deleting a folder returns its media URLs for host-side cache reference checks.
+- Reordering folders preserves numeric-looking names and appends unlisted folders.
+- Moving an entry preserves its ID, name, and addedAt value.
+- A duplicate share URL blocks a move without removing the source entry.
+- Bulk moves skip missing IDs and destination duplicates while preserving selection order.
+- Reordering an entry shifts the intervening entries and leaves other folders untouched.
+- No operation mutates the input state; the host persists only the returned state.
 
 These cases are a porting checklist, not a claim that a Phoenix adapter or an
 installable Phoenix build exists yet.
