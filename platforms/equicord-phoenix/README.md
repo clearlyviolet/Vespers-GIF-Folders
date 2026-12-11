@@ -1,6 +1,6 @@
 # Vesper for Equicord Phoenix
 
-This directory is reserved for the Phoenix-specific integration. It intentionally contains no legacy Vencord/React plugin entry point.
+This directory is reserved for the Phoenix-specific integration. It intentionally contains no legacy Vencord/React plugin entry point. A Vesper-owned host adapter contract is defined in `adapter-contract.ts`; it describes required capabilities without pretending to be Phoenix SDK calls.
 
 ## Current state
 
