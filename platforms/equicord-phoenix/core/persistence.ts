@@ -34,10 +34,12 @@ function hasEnumerableEntries(value: unknown): boolean {
 
 /**
  * Mirrors the existing loader's precedence:
- * 1. Any truthy current record wins, even when it is an empty object.
- * 2. Otherwise, a non-empty v2 record is preferred.
- * 3. Otherwise, a non-empty v1 URL-array record is used.
- * 4. Otherwise, the host initializes the default folders.
+ * 1. A non-empty current record wins.
+ * 2. A truthy but empty current value suppresses legacy fallback and leads to defaults,
+ *    matching the existing loader's `if (!stored)` migration gate.
+ * 3. If the current key is absent/falsy, a non-empty v2 record is preferred.
+ * 4. Otherwise, a non-empty v1 URL-array record is used.
+ * 5. Otherwise, the host initializes the default folders.
  *
  * Selection is deliberately separate from parsing, persistence, and deletion.
  */
@@ -46,7 +48,7 @@ export function selectVesperLibrarySource(
     legacyV2: unknown,
     legacyV1: unknown
 ): VesperLibrarySource {
-    if (current) return "current";
+    if (current) return hasEnumerableEntries(current) ? "current" : "defaults";
     if (hasEnumerableEntries(legacyV2)) return "legacy-v2";
     if (hasEnumerableEntries(legacyV1)) return "legacy-v1";
     return "defaults";
