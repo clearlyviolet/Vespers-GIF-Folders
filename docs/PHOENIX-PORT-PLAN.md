@@ -48,9 +48,10 @@ Progress: **in progress**. The first host-independent module is committed at `pl
 - [x] Extract portable library types and backup/entry parsing helpers.
 - [x] Preserve legacy `originalSrc` / `src` backup compatibility and the existing duplicate matching rules.
 - [x] Extract immutable folder creation, rename, delete, ordering, entry moves, bulk moves, and entry reordering.
-- [x] Document backup and folder-operation regression cases in `platforms/equicord-phoenix/core/README.md`.
+- [x] Extract URL hashing, legacy hash indexing, cache budget parsing, metadata validation, and pure LRU eviction planning.
+- [x] Document backup, folder-operation, and cache regression cases in `platforms/equicord-phoenix/core/README.md`.
 - [ ] Add executable tests once a lightweight test harness is established for this source-only repository.
-- [ ] Extract cache metadata/migration and GIPHY response handling.
+- [ ] Extract binary cache conversion/migration orchestration and GIPHY response handling.
 - [ ] Keep platform adapters responsible for persistence and UI integration.
 
 ### Phase 2 - Phoenix adapter and UI
