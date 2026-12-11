@@ -219,8 +219,9 @@ test("persistence contract preserves existing keys and legacy source precedence"
     assert.equal(VESPER_STORAGE_KEYS.mediaCacheDataPrefix, "GifFolders_media_data_v2:");
 
     assert.equal(selectVesperLibrarySource({ A: [] }, { B: [] }, { C: [] }), "current");
-    assert.equal(selectVesperLibrarySource({}, { B: [] }, { C: [] }), "current");
+    assert.equal(selectVesperLibrarySource({}, { B: [] }, { C: [] }), "defaults");
     assert.equal(selectVesperLibrarySource(undefined, { B: [] }, { C: [] }), "legacy-v2");
+    assert.equal(selectVesperLibrarySource([], { B: [] }, { C: [] }), "defaults");
     assert.equal(selectVesperLibrarySource(null, {}, { C: ["https://example.com/a.gif"] }), "legacy-v1");
     assert.equal(selectVesperLibrarySource(undefined, {}, {}), "defaults");
 });
