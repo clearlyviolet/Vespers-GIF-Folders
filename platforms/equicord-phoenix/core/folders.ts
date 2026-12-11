@@ -26,7 +26,7 @@ export function orderedFolderNames(folders: VesperFolderMap, order: readonly str
 
 export function createFolder(state: VesperLibraryState, rawName: string): VesperLibraryChange {
     const name = rawName.trim();
-    if (!name || Object.prototype.hasOwnProperty.call(state.folders, name)) {
+    if (!name || name in state.folders) {
         return { state, changed: false };
     }
     return {
@@ -45,12 +45,11 @@ export function renameFolder(
 ): VesperLibraryChange {
     const newName = rawNewName.trim();
     if (!newName || !Object.prototype.hasOwnProperty.call(state.folders, oldName)
-        || Object.prototype.hasOwnProperty.call(state.folders, newName)) {
+        || newName in state.folders) {
         return { state, changed: false };
     }
 
-    const folders = { ...state.folders };
-    folders[newName] = folders[oldName];
+    const folders = { ...state.folders, [newName]: state.folders[oldName] };
     delete folders[oldName];
 
     return {
@@ -127,12 +126,12 @@ export function moveEntries(
     state: VesperLibraryState,
     fromFolder: string,
     toFolder: string,
-    ids: readonly string[]
+    ids: ReadonlySet<string>
 ): { state: VesperLibraryState; moved: number; skipped: number } {
     const source = state.folders[fromFolder];
     const destination = state.folders[toFolder];
     if (!source || !destination || fromFolder === toFolder) {
-        return { state, moved: 0, skipped: ids.length };
+        return { state, moved: 0, skipped: ids.size };
     }
 
     const moving: VesperGifEntry[] = [];
