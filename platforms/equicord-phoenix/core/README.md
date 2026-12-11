@@ -21,6 +21,22 @@ Import the host-independent surface from `index.ts`. The individual modules can 
 - `giphy.ts`: tolerant GIPHY page parsing, result typing, canonical share-link
   validation, and HTTPS-only GIPHY analytics URL validation.
 
+
+## Running the regression suite
+
+The core regression suite uses Node's built-in test runner and TypeScript execution
+through `tsx` (available in the Equicord development workspace):
+
+```powershell
+pnpm exec tsx --test platforms/equicord-phoenix/core/core.test.ts
+```
+
+The suite covers backup parsing, legacy entry compatibility, duplicate semantics,
+immutable folder operations, prototype-key folder names, cache hashing/budgets/
+eviction, hash collisions, GIPHY parsing and URL validation, and legacy cache
+migration safety gates. It does not exercise Phoenix integration or persistent
+storage, which remain host-adapter responsibilities.
+
 ## Compatibility rules captured
 
 1. Current backup envelope: `type: "GifFoldersExport"`, `version: 2`, and a
