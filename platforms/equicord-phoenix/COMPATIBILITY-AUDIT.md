@@ -54,11 +54,18 @@ Media cache records are separate from the library:
 - Older legacy entry prefix: `GifFolders_media_cache_entry_v1:`
 - Older single-blob key: `GifFolders_media_cache_v2`
 
-Other persisted UI state:
+Other persisted UI/service state:
 - `GifFolders_remembered_width_v1`
 - `GifFolders_remembered_height_v1`
 - `GifFolders_remembered_grid_content_height_v1`
 - `GifFolders_remembered_folder_v1`
+- `GifFolders_giphy_customer_id_v1`
+
+The exact identifiers are centralized in `core/persistence.ts`. Its pure
+`selectVesperLibrarySource()` function preserves the existing loader precedence:
+truthy current record (including an empty object), then non-empty v2, then
+non-empty v1, then default folders. It performs no storage I/O and never deletes
+legacy keys.
 
 **Migration invariant:** Phoenix must not overwrite or delete legacy keys until it has successfully read, validated, written, and re-read the Phoenix representation. The existing JSON backup/restore format remains the cross-client interchange format. Cache migration can be lazy and recoverable; library migration must be lossless.
 
@@ -101,10 +108,11 @@ Completed in this branch:
 5. Extracted tolerant GIPHY response parsing, canonical share URL checks, and HTTPS analytics URL checks into `core/giphy.ts`.
 6. Extracted host-independent legacy cache data-URL parsing, metadata normalization, migration metadata construction, unambiguous source resolution, and the legacy-deletion safety gate into `core/media-cache-migration.ts`.
 7. Added `core/index.ts` as the shared import surface.
-8. Added `core/core.test.ts` with 12 executable regression tests; all 12 pass in the local Equicord development workspace.
-9. Fixed a prototype-key folder-name bug found by the new tests (`constructor` and `__proto__` are now handled as ordinary names).
+8. Added `core/core.test.ts` with 13 executable regression tests; all 13 pass in the local Equicord development workspace, with strict TypeScript checks passing for the core and tests.
+9. Fixed a prototype-key folder-name bug found by the tests (`constructor` and `__proto__` are now handled as ordinary names).
 10. Documented the regression suite command and coverage in `core/README.md`.
 11. Recorded the host-coupled surface, persistent keys, migration invariants, and feature parity requirements in this audit.
+12. Centralized existing storage identifiers and extracted pure library-source precedence into `core/persistence.ts`; regression tests cover current, v2, v1, and default selection.
 Still pending:
 
 1. Expand automated tests for edge cases and add CI wiring when the project chooses a repository-level test harness.
