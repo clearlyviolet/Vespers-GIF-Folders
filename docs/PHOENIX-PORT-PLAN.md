@@ -51,12 +51,12 @@ Progress: **in progress**. The first host-independent module is committed at `pl
 - [x] Extract URL hashing, legacy hash indexing, cache budget parsing, metadata validation, and pure LRU eviction planning.
 - [x] Extract GIPHY response parsing, pagination normalization, canonical share URL validation, and analytics URL validation.
 - [x] Document backup, folder-operation, cache, and GIPHY regression cases in `platforms/equicord-phoenix/core/README.md`.
-- [ ] Add a committed automated test suite once a lightweight test harness is established for this source-only repository.\n- [x] Run a local TypeScript strict compile of the extracted core and an 8-assertion smoke check for legacy cache migration helpers.
+- [x] Add a committed automated regression suite; all 13 tests pass locally.\n- [x] Run strict TypeScript checks for the extracted core and test suite.
 - [x] Extract pure legacy cache migration decisions: data-URL header parsing, metadata normalization, migration metadata construction, collision-safe source resolution, and the legacy-deletion safety gate.
-- [ ] Keep binary decoding, Blob creation, storage transactions, concurrency, and migration scheduling in the eventual Phoenix host adapter.
+- [x] Extract stable storage identifiers and pure current/v2/v1/default library-source precedence into `core/persistence.ts`; preserve existing key names and migration order.\n- [ ] Keep binary decoding, Blob creation, storage transactions, concurrency, and migration scheduling in the eventual Phoenix host adapter.
 - [ ] Keep platform adapters responsible for persistence and UI integration.
 
-### Phase 2 - Phoenix adapter and UI
+The portable core now has 13 passing automated tests, and both the core and test suite pass strict TypeScript checks in the local Equicord development workspace. Actual storage I/O, binary migration, and Phoenix integration remain unimplemented until the host API is verifiable.\n\n### Phase 2 - Phoenix adapter and UI
 - Implement Phoenix lifecycle and settings integration.
 - Implement local persistence and media-cache access using supported APIs only.
 - Rebuild the manager UI using the Phoenix-supported UI framework.
@@ -121,9 +121,13 @@ Fontes oficiais:
 - Compilar um plugin mínimo sem funcionalidades usando o SDK real antes de migrar a lógica.
 
 ### Fase 1 - Separação da lógica reutilizável
-- Extrair modelos de dados, operações de pastas, validação de importação/exportação, comparação de duplicatas e tratamento das respostas GIPHY do código específico de React/Discord.
-- Criar testes para compatibilidade dos backups e migração de dados.
-- Manter os adaptadores de plataforma responsáveis pela persistência e integração da interface.
+- [x] Extrair modelos de dados, operações de pastas, validação de importação/exportação, comparação de duplicatas e tratamento das respostas GIPHY do código específico de React/Discord.
+- [x] Criar 13 testes automatizados para compatibilidade dos backups, pastas, cache, GIPHY, migração e persistência; todos passam.
+- [x] Verificar o núcleo e a suíte de testes com TypeScript em modo estrito.
+- [x] Centralizar as chaves de armazenamento existentes e preservar a prioridade de migração atual/v2/v1/padrão.
+- [ ] Manter os adaptadores de plataforma responsáveis pela persistência e integração da interface.
+
+O núcleo portátil agora tem 13 testes automatizados aprovados. A integração real com armazenamento, migração binária e Phoenix continua pendente até que as APIs do host possam ser verificadas.
 
 ### Fase 2 - Adaptador e interface Phoenix
 - Implementar integração com o ciclo de vida e as configurações do Phoenix.
