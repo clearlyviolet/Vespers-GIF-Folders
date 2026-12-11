@@ -17,7 +17,7 @@ Import the host-independent surface from `index.ts`. The individual modules can 
   cache-metadata validation, legacy URL indexing, and a pure LRU eviction plan.
 - `media-cache-migration.ts`: safe data-URL header parsing, legacy metadata
   normalization, migration metadata construction, unambiguous source resolution,
-  the deletion safety gate, pure reconciliation of legacy cache indexes/pending records, oldest single-blob migration planning, and base64 payload-size inspection before decoding. Base64 decoding and storage remain host duties.
+  the deletion safety gate, pure reconciliation of legacy cache indexes/pending records, oldest single-blob migration planning, base64 payload-size inspection before decoding, and a host-neutral sequential migration runner with verified-write deletion gates. Base64 decoding and storage remain host duties.
 - `giphy.ts`: tolerant GIPHY page parsing, result typing, canonical share-link
   validation, and HTTPS-only GIPHY analytics URL validation.
 - `persistence.ts`: stable storage-key identifiers copied from the current edition
@@ -41,7 +41,7 @@ through `tsx`. Run this from the Vesper repository root with `tsx` available on 
 tsx --test platforms/equicord-phoenix/core/core.test.ts
 ```
 
-The 32-test suite covers backup parsing and streaming, legacy entry compatibility, duplicate semantics,
+The 38-test suite covers backup parsing and streaming, legacy entry compatibility, duplicate semantics,
 immutable folder operations, prototype-key folder names, cache hashing/budgets/
 eviction, hash collisions, GIPHY parsing and URL validation, legacy cache
 migration safety gates, persistence-key/migration precedence, v2 backup construction, and backup-import planning. It does not
@@ -128,6 +128,7 @@ host-adapter responsibilities.
 - Legacy v1 metadata/data pairs are accepted only when both records exist; orphan halves are scheduled for cleanup only after library load.
 - Already-converted cache records are removed as redundant; unreferenced or ambiguous legacy records are retained until the library is safely loaded.
 - Legacy records are eligible for deletion only after destination write, read-back verification, current-run confirmation, and successful library loading.
+- The migration runner processes candidates sequentially, continues past unreadable sources, stops after a destination write failure, and preserves old records when cleanup is deferred or fails.
 - Base64 decoding, per-file size enforcement, Blob construction, storage transactions, yielding, concurrency, and actual deletion remain host responsibilities.
 
 These cases are a porting checklist, not a claim that a Phoenix adapter or an

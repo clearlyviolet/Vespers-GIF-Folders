@@ -12,3 +12,4 @@ export * from "./json-stream";
 export * from "./backup-stream";
 export * from "./backup-stream-import";
 export * from "./backup-stream-export";
+export * from "./media-cache-migration-runner";

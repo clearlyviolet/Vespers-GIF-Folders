@@ -56,7 +56,7 @@ Progress: **in progress**. The first host-independent module is committed at `pl
 - [x] Extract stable storage identifiers and pure current/v2/v1/default library-source precedence into `core/persistence.ts`; preserve existing key names and migration order.\n- [ ] Keep binary decoding, Blob creation, storage transactions, concurrency, and migration scheduling in the eventual Phoenix host adapter.
 - [ ] Keep platform adapters responsible for persistence and UI integration.
 
-The portable core now has 32 passing automated tests, and both the core and test suite pass strict TypeScript checks in the local Equicord development workspace. Actual storage I/O, binary migration, and Phoenix integration remain unimplemented until the host API is verifiable.\n\n### Phase 2 - Phoenix adapter and UI
+The portable core now has 38 passing automated tests, and both the core and test suite pass strict TypeScript checks in the local Equicord development workspace. Actual storage I/O, binary migration, and Phoenix integration remain unimplemented until the host API is verifiable.\n\n### Phase 2 - Phoenix adapter and UI
 - Implement Phoenix lifecycle and settings integration.
 - Implement local persistence and media-cache access using supported APIs only.
 - Rebuild the manager UI using the Phoenix-supported UI framework.
@@ -122,7 +122,7 @@ Fontes oficiais:
 
 ### Fase 1 - Separação da lógica reutilizável
 - [x] Extrair modelos de dados, operações de pastas, validação de importação/exportação, comparação de duplicatas e tratamento das respostas GIPHY do código específico de React/Discord.
-- [x] Criar 32 testes automatizados para compatibilidade dos backups, pastas, cache, GIPHY, migração e persistência; todos passam.
+- [x] Criar 38 testes automatizados para compatibilidade dos backups, pastas, cache, GIPHY, migração e persistência; todos passam.
 - [x] Verificar o núcleo e a suíte de testes com TypeScript em modo estrito.
 - [x] Centralizar as chaves de armazenamento existentes e preservar a prioridade de migração atual/v2/v1/padrão.
 - [x] Extrair a construção do backup JSON v2 sem dependências de host.
@@ -131,9 +131,10 @@ Fontes oficiais:
 - [x] Extrair o planejamento de importação por pasta, preservando URLs legadas, IDs novos, data de importação e deduplicação sem mutar a biblioteca.
 - [x] Extrair planejamento de reconciliacao do indice do cache legado, incluindo pares de metadados/dados, hashes ambiguos e limpeza segura de registros orfaos.
 - [x] Extrair inspecao do tamanho Base64 antes da decodificacao e planejamento do cache legado monolitico, com resolucao de hashes antigos sem ambiguidades.
+- [x] Extrair executor neutro da migracao de cache, com gravacao verificada, remocao protegida, processamento sequencial e recuperacao segura de falhas.
 - [ ] Manter os adaptadores de plataforma responsáveis pela persistência e integração da interface.
 
-O núcleo portátil agora tem 32 testes automatizados aprovados. A integração real com armazenamento, migração binária e Phoenix continua pendente até que as APIs do host possam ser verificadas.
+O núcleo portátil agora tem 38 testes automatizados aprovados. A integração real com armazenamento, migração binária e Phoenix continua pendente até que as APIs do host possam ser verificadas.
 
 - [x] Extrair um leitor incremental de valores JSON para backups grandes, com suporte a UTF-8 fragmentado e estruturas aninhadas.
 - [x] Extrair um parser incremental do envelope de backup, entregando cada entrada ao adaptador sem carregar a biblioteca inteira na memória.

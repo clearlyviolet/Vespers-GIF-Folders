@@ -44,6 +44,7 @@ import {
 } from "./media-cache-migration";
 
 import { selectVesperLibrarySource, VESPER_STORAGE_KEYS } from "./persistence";
+import { runLegacyCacheMigration } from "./media-cache-migration-runner";
 import { createVesperBackupEntry, createVesperBackupEnvelope, planVesperBackupFolderImport, VESPER_BACKUP_TYPE, VESPER_BACKUP_VERSION } from "./backup";
 
 const gif = (id: string, shareSrc = `https://giphy.com/gifs/${id}`) => ({
@@ -638,4 +639,136 @@ test("oldest single-blob cache planning rejects ambiguous sources and preserves 
     }]);
     assert.deepEqual(plan.skippedUnmatchedOrAmbiguous, ["ambiguous", "unused"]);
     assert.deepEqual(plan.skippedAlreadyConverted, ["current"]);
+});
+
+
+test("legacy cache migration runner verifies writes before deleting old records", async () => {
+    const deleted: string[][] = [];
+    const written: Array<{ key: string; metadata: { cachedAt: number; size: number; mimeType: string; loopsForever?: boolean; src?: string }; }> = [];
+    let detectionCalls = 0;
+    const result = await runLegacyCacheMigration([{
+        key: "new-key", src: "https://media.example/legacy.gif",
+        legacyRecordKeys: ["old:meta", "old:data"],
+        read: async () => ({ blob: new Blob(["gif-bytes"], { type: "image/gif" }), mimeType: "image/gif", cachedAt: 12, loopsForever: false })
+    }], {
+        now: () => 99,
+        isRunCurrent: () => true,
+        isLibraryLoaded: () => true,
+        writeCurrent: async (key, metadata) => { written.push({ key, metadata }); return true; },
+        deleteLegacy: async keys => { deleted.push([...keys]); },
+        detectLoopsForever: async () => { detectionCalls++; return true; }
+    });
+
+    assert.equal(result.migrated, 1);
+    assert.equal(result.writeFailed, false);
+    assert.deepEqual(written, [{
+        key: "new-key", metadata: {
+            cachedAt: 12, size: 9, mimeType: "image/gif", loopsForever: false,
+            src: "https://media.example/legacy.gif"
+        }
+    }]);
+    assert.deepEqual(deleted, [["old:meta", "old:data"]]);
+    assert.equal(detectionCalls, 0);
+});
+
+test("legacy cache migration runner defers deletion until the library is loaded", async () => {
+    const deleted: string[][] = [];
+    const result = await runLegacyCacheMigration([{
+        key: "new-key", src: "https://media.example/legacy.gif", legacyRecordKeys: ["old"],
+        read: async () => ({ blob: new Blob(["gif"]), mimeType: "image/gif" })
+    }], {
+        now: () => 100,
+        isRunCurrent: () => true,
+        isLibraryLoaded: () => false,
+        writeCurrent: async () => true,
+        deleteLegacy: async keys => { deleted.push([...keys]); },
+        detectLoopsForever: async () => false
+    });
+
+    assert.equal(result.migrated, 1);
+    assert.equal(result.cleanupDeferred, 1);
+    assert.deepEqual(deleted, []);
+});
+
+test("legacy cache migration runner stops after a destination write failure", async () => {
+    let reads = 0;
+    let deletions = 0;
+    const items = ["first", "second"].map(key => ({
+        key, src: "https://media.example/" + key + ".gif", legacyRecordKeys: ["old:" + key],
+        read: async () => { reads++; return { blob: new Blob(["gif"]), mimeType: "image/gif" }; }
+    }));
+    const result = await runLegacyCacheMigration(items, {
+        now: () => 100,
+        isRunCurrent: () => true,
+        isLibraryLoaded: () => true,
+        writeCurrent: async () => false,
+        deleteLegacy: async () => { deletions++; }
+    });
+
+    assert.equal(result.writeFailed, true);
+    assert.equal(result.stoppedBecause, "write-failed");
+    assert.equal(result.migrated, 0);
+    assert.equal(reads, 1);
+    assert.equal(deletions, 0);
+});
+
+test("legacy cache migration runner skips unreadable sources without deleting them", async () => {
+    const deleted: string[][] = [];
+    let writes = 0;
+    const result = await runLegacyCacheMigration([
+        { key: "broken", src: "https://media.example/broken.gif", legacyRecordKeys: ["old:broken"], read: async () => "error" },
+        { key: "valid", src: "https://media.example/valid.gif", legacyRecordKeys: ["old:valid"], read: async () => ({ blob: new Blob(["gif"]), mimeType: "image/gif" }) }
+    ], {
+        now: () => 100,
+        isRunCurrent: () => true,
+        isLibraryLoaded: () => true,
+        writeCurrent: async () => { writes++; return true; },
+        deleteLegacy: async keys => { deleted.push([...keys]); },
+        detectLoopsForever: async () => false
+    });
+
+    assert.equal(result.unreadable, 1);
+    assert.equal(result.migrated, 1);
+    assert.equal(writes, 1);
+    assert.deepEqual(deleted, [["old:valid"]]);
+});
+
+
+test("legacy cache migration runner preserves old records when its run becomes stale", async () => {
+    let currentChecks = 0;
+    let deleted = false;
+    let detected: boolean | undefined;
+    const result = await runLegacyCacheMigration([{
+        key: "new-key", src: "https://media.example/legacy.gif", legacyRecordKeys: ["old"],
+        read: async () => ({ blob: new Blob(["gif"]), mimeType: "image/gif" })
+    }], {
+        now: () => 100,
+        isRunCurrent: () => ++currentChecks === 1,
+        isLibraryLoaded: () => true,
+        writeCurrent: async (_key, metadata) => { detected = metadata.loopsForever; return true; },
+        deleteLegacy: async () => { deleted = true; },
+        detectLoopsForever: async () => true
+    });
+
+    assert.equal(result.migrated, 1);
+    assert.equal(result.cleanupDeferred, 1);
+    assert.equal(detected, true);
+    assert.equal(deleted, false);
+});
+
+test("legacy cache migration runner reports cleanup failures without losing the verified copy", async () => {
+    const result = await runLegacyCacheMigration([{
+        key: "new-key", src: "https://media.example/legacy.gif", legacyRecordKeys: ["old"],
+        read: async () => ({ blob: new Blob(["gif"]), mimeType: "image/png" })
+    }], {
+        now: () => 100,
+        isRunCurrent: () => true,
+        isLibraryLoaded: () => true,
+        writeCurrent: async () => true,
+        deleteLegacy: async () => { throw new Error("legacy delete failed"); }
+    });
+
+    assert.equal(result.migrated, 1);
+    assert.equal(result.cleanupFailed, 1);
+    assert.equal(result.writeFailed, false);
 });
