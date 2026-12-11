@@ -92,10 +92,18 @@ Other persisted UI state:
 
 ## Work that can proceed before Phoenix APIs are public
 
-1. Build host-independent tests for the existing JSON schema and migration fixtures.
-2. Document and isolate folder/library operations from React and DataStore.
-3. Define adapter interfaces from observed Vesper requirements, without inventing Phoenix method names.
-4. Prepare a Phoenix smoke-test checklist and feature parity matrix.
+Completed in this branch:
+
+1. Defined the Vesper-owned host adapter contract in `adapter-contract.ts` without importing legacy or private host APIs.
+2. Extracted portable library types, tolerant backup inspection, legacy entry normalization, and duplicate checks into `core/library.ts`.
+3. Documented backup compatibility behavior and a manual regression matrix in `core/README.md`.
+4. Recorded the host-coupled surface, persistent keys, migration invariants, and feature parity requirements in this audit.
+
+Still pending:
+
+1. Add executable tests once the repository's test/build harness for this isolated core is selected.
+2. Extract the remaining folder operations, cache metadata/migration logic, and GIPHY response handling into host-independent modules.
+3. Wire the extracted core into platform editions only after regression tests can verify behavior is unchanged.
 
 ## Work intentionally blocked
 
