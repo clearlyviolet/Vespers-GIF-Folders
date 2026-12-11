@@ -29,4 +29,4 @@ A Phoenix build is only considered compatible after it:
 4. Passes the feature and regression checklist in the port plan.
 
 ## Portable cache migration bridge
-`core/media-cache-migration-adapter.ts` connects the migration runner to the Vesper-owned storage/media interfaces. It supports legacy v1 metadata/data pairs and data-URL records, with decoding injected by the eventual host. New blobs are read back and compared byte-for-byte before legacy keys can be removed. This module does not call Phoenix APIs and must not be treated as a completed Phoenix adapter.
+`core/media-cache-migration-adapter.ts` connects the migration runner to the Vesper-owned storage/media interfaces. It supports legacy v1 metadata/data pairs and data-URL records, with decoding injected by the eventual host. New blobs are read back and compared byte-for-byte before legacy keys can be removed. The companion core/media-cache-migration-blob-adapter.ts handles the oldest single-record cache and deletes its shared source only after the complete planned run succeeds. Neither module calls Phoenix APIs; they are host-neutral bridges, not completed Phoenix adapters.

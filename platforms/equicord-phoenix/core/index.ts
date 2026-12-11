@@ -15,3 +15,4 @@ export * from "./backup-stream-export";
 export * from "./media-cache-migration-runner";
 
 export * from "./media-cache-migration-adapter";
+export * from "./media-cache-migration-blob-adapter";

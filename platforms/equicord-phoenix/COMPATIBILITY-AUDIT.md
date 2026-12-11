@@ -109,7 +109,7 @@ Completed in this branch:
 5. Extracted tolerant GIPHY response parsing, canonical share URL checks, and HTTPS analytics URL checks into `core/giphy.ts`.
 6. Extracted host-independent legacy cache data-URL parsing, metadata normalization, migration metadata construction, unambiguous source resolution, and the legacy-deletion safety gate into `core/media-cache-migration.ts`.
 7. Added `core/index.ts` as the shared import surface.
-8. Added `core/core.test.ts` with 41 executable regression tests; all 41 pass in the local Equicord development workspace, with strict TypeScript checks passing for the core and tests.
+8. Added `core/core.test.ts` with 45 executable regression tests; all 45 pass in the local Equicord development workspace, with strict TypeScript checks passing for the core and tests.
 9. Fixed a prototype-key folder-name bug found by the tests (`constructor` and `__proto__` are now handled as ordinary names).
 10. Documented the regression suite command and coverage in `core/README.md`.
 11. Recorded the host-coupled surface, persistent keys, migration invariants, and feature parity requirements in this audit.
@@ -135,3 +135,4 @@ Still pending:
 Do not write a speculative `definePlugin` equivalent, Rust trait, event hook, IPC method, or UI API. The actual Phoenix contract must come from the upstream source/SDK. Once it is public, pin its exact revision and replace this audit's pending adapter requirements with verified API calls.
 
 23. Added `core/media-cache-migration-adapter.ts`, which bridges the migration runner to Vesper-owned key/value and media ports, reads legacy v1/data-URL records, performs byte-for-byte destination verification, preflights data-URL size before decoding, protects against concurrent current-cache writes, and only then permits old-key cleanup. This remains a host-neutral bridge, not a Phoenix implementation.
+24. Added core/media-cache-migration-blob-adapter.ts for the oldest monolithic GifFolders_media_cache_v2 record. It reuses the sequential verified-write runner, validates each legacy data URL and byte size before decoding, preserves the shared source after any destination-write failure, and deletes the one shared key only after the complete candidate pass and library/run guards succeed. Four integration tests cover multi-entry migration/metadata preservation, partial-write retention, deferred cleanup, and malformed-payload retention. The bridge remains host-neutral, not a Phoenix API implementation.

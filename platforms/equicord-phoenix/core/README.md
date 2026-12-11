@@ -21,6 +21,7 @@ Import the host-independent surface from `index.ts`. The individual modules can 
 - `giphy.ts`: tolerant GIPHY page parsing, result typing, canonical share-link
   validation, and HTTPS-only GIPHY analytics URL validation.
 - `media-cache-migration-adapter.ts`: bridges planned legacy v1/data-URL records to the Vesper-owned key/value and media ports, with injected decoding, size preflight, byte-for-byte read-back verification, race protection, and guarded cleanup. It is host-neutral and is not a Phoenix API implementation.
+- media-cache-migration-blob-adapter.ts: migrates the oldest single-record data-URL cache through the same sequential verified-write runner; the shared legacy key is removed only after the complete candidate pass and run/library guards succeed.
 - `persistence.ts`: stable storage-key identifiers copied from the current edition
   and a pure selector that preserves current/v2/v1/default library migration precedence, including the empty-current-key edge case.
 - `backup.ts`: pure construction of the established v2 JSON backup entry and envelope,
@@ -42,7 +43,7 @@ through `tsx`. Run this from the Vesper repository root with `tsx` available on 
 tsx --test platforms/equicord-phoenix/core/core.test.ts
 ```
 
-The 41-test suite covers backup parsing and streaming, legacy entry compatibility, duplicate semantics,
+The 45-test suite covers backup parsing and streaming, legacy entry compatibility, duplicate semantics,
 immutable folder operations, prototype-key folder names, cache hashing/budgets/
 eviction, hash collisions, GIPHY parsing and URL validation, legacy cache
 migration safety gates, persistence-key/migration precedence, v2 backup construction, and backup-import planning. It does not
@@ -132,7 +133,7 @@ host-adapter responsibilities.
 - The migration runner processes candidates sequentially, continues past unreadable sources, stops after a destination write failure, and preserves old records when cleanup is deferred or fails.
 - The adapter bridge reads v1 metadata/blob pairs and data-URL records, but data-URL decoding is injected by the host. It rejects invalid/oversized data URLs before decoding, writes the new blob and metadata, and verifies the stored bytes before allowing cleanup.
 - A current-format record created after migration planning is never overwritten; the legacy source remains available for a later retry.
-- The oldest monolithic cache record still requires a host-side reader that feeds the pure single-blob plan through the same verified-write policy.
+- The media-cache-migration-blob-adapter.ts module connects the oldest monolithic record plan to the same verified-write runner. Since all entries share one legacy key, that key is deleted only after every planned candidate has been processed without a destination-write failure and the library/run guards still pass.
 - Phoenix-specific storage binding, decoding implementation, yielding/scheduling, and real-data migration QA remain host responsibilities.
 
 These cases are a porting checklist, not a claim that a Phoenix adapter or an

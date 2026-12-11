@@ -46,6 +46,7 @@ import {
 import { selectVesperLibrarySource, VESPER_STORAGE_KEYS } from "./persistence";
 import { runLegacyCacheMigration } from "./media-cache-migration-runner";
 import { createVesperLegacyCacheMigration } from "./media-cache-migration-adapter";
+import { createVesperLegacyBlobCacheMigration } from "./media-cache-migration-blob-adapter";
 import { createVesperBackupEntry, createVesperBackupEnvelope, planVesperBackupFolderImport, VESPER_BACKUP_TYPE, VESPER_BACKUP_VERSION } from "./backup";
 
 const gif = (id: string, shareSrc = `https://giphy.com/gifs/${id}`) => ({
@@ -866,4 +867,127 @@ test("legacy cache adapter refuses to overwrite a current record created after p
     assert.equal(result.writeFailed, true);
     assert.equal(values.has(oldKey), true);
     assert.equal(deletes, 0);
+});
+
+test("monolithic legacy cache adapter migrates all planned entries before deleting the shared source", async () => {
+    const legacyKey = VESPER_STORAGE_KEYS.mediaCacheLegacyBlob;
+    const values = new Map<string, unknown>([[legacyKey, { keep: true }]]);
+    const mediaValues = new Map<string, Blob>();
+    const deleted: string[] = [];
+    const storage = {
+        get: async <T>(key: string) => values.get(key) as T | undefined,
+        set: async <T>(key: string, value: T) => { values.set(key, value); },
+        delete: async (key: string) => { deleted.push(key); values.delete(key); },
+        keys: async (prefix = "") => [...values.keys()].filter(key => key.startsWith(prefix))
+    };
+    const media = {
+        get: async (key: string) => mediaValues.get(key),
+        set: async (key: string, blob: Blob) => { mediaValues.set(key, blob); },
+        delete: async (key: string) => { mediaValues.delete(key); }
+    };
+    const candidates = [
+        { oldKey: "first", key: "first-new", src: "https://media.example/first.gif", value: { dataUrl: "data:image/gif;base64,AQID", cachedAt: 12, loopsForever: false } },
+        { oldKey: "second", key: "second-new", src: "https://media.example/second.gif", value: { dataUrl: "data:image/webp;base64,BAUG", cachedAt: 13, loopsForever: true } }
+    ];
+    const migration = createVesperLegacyBlobCacheMigration(candidates, {
+        storage, media,
+        decodeDataUrl: value => new Blob([Uint8Array.from(atob(value.split(",")[1]), c => c.charCodeAt(0))], { type: value.slice(5, value.indexOf(";")) }),
+        now: () => 100, isRunCurrent: () => true, isLibraryLoaded: () => true
+    });
+    const result = await migration.run();
+    assert.equal(result.migrated, 2);
+    assert.equal(result.writeFailed, false);
+    assert.equal(values.has(legacyKey), false);
+    assert.deepEqual(deleted, [legacyKey]);
+    assert.equal((await media.get(VESPER_STORAGE_KEYS.mediaCacheDataPrefix + "first-new"))?.size, 3);
+    assert.equal((values.get(VESPER_STORAGE_KEYS.mediaCacheMetadataPrefix + "first-new") as { cachedAt: number; loopsForever: boolean }).cachedAt, 12);
+    assert.equal((values.get(VESPER_STORAGE_KEYS.mediaCacheMetadataPrefix + "first-new") as { cachedAt: number; loopsForever: boolean }).loopsForever, false);
+});
+
+test("monolithic legacy cache adapter retains the shared source after any destination write failure", async () => {
+    const legacyKey = VESPER_STORAGE_KEYS.mediaCacheLegacyBlob;
+    const values = new Map<string, unknown>([[legacyKey, { old: true }]]);
+    const mediaValues = new Map<string, Blob>();
+    let writes = 0;
+    const storage = {
+        get: async <T>(key: string) => values.get(key) as T | undefined,
+        set: async <T>(key: string, value: T) => { values.set(key, value); },
+        delete: async (key: string) => { values.delete(key); },
+        keys: async (prefix = "") => [...values.keys()].filter(key => key.startsWith(prefix))
+    };
+    const media = {
+        get: async (key: string) => mediaValues.get(key),
+        set: async (key: string, blob: Blob) => { if (++writes === 2) throw new Error("quota"); mediaValues.set(key, blob); },
+        delete: async (key: string) => { mediaValues.delete(key); }
+    };
+    const candidates = ["one", "two"].map(id => ({
+        oldKey: id, key: id, src: "https://media.example/" + id + ".gif",
+        value: { dataUrl: "data:image/gif;base64,AQID", cachedAt: 1 }
+    }));
+    const migration = createVesperLegacyBlobCacheMigration(candidates, {
+        storage, media, decodeDataUrl: () => new Blob([new Uint8Array([1, 2, 3])], { type: "image/gif" }),
+        now: () => 100, isRunCurrent: () => true, isLibraryLoaded: () => true
+    });
+    const result = await migration.run();
+    assert.equal(result.migrated, 1);
+    assert.equal(result.writeFailed, true);
+    assert.equal(values.has(legacyKey), true);
+});
+
+test("monolithic legacy cache adapter defers shared-source cleanup until the library is loaded", async () => {
+    const legacyKey = VESPER_STORAGE_KEYS.mediaCacheLegacyBlob;
+    const values = new Map<string, unknown>([[legacyKey, { old: true }]]);
+    const storage = {
+        get: async <T>(key: string) => values.get(key) as T | undefined,
+        set: async <T>(key: string, value: T) => { values.set(key, value); },
+        delete: async (key: string) => { values.delete(key); },
+        keys: async (prefix = "") => [...values.keys()].filter(key => key.startsWith(prefix))
+    };
+    const mediaValues = new Map<string, Blob>();
+    const media = {
+        get: async (key: string) => mediaValues.get(key),
+        set: async (key: string, blob: Blob) => { mediaValues.set(key, blob); },
+        delete: async (key: string) => { mediaValues.delete(key); }
+    };
+    const migration = createVesperLegacyBlobCacheMigration([{
+        oldKey: "one", key: "one-new", src: "https://media.example/one.gif",
+        value: { dataUrl: "data:image/gif;base64,AQID" }
+    }], {
+        storage, media, decodeDataUrl: () => new Blob([new Uint8Array([1, 2, 3])], { type: "image/gif" }),
+        now: () => 100, isRunCurrent: () => true, isLibraryLoaded: () => false
+    });
+    const result = await migration.run();
+    assert.equal(result.migrated, 1);
+    assert.equal(result.cleanupDeferred, 1);
+    assert.equal(values.has(legacyKey), true);
+});
+
+test("monolithic legacy cache adapter retains the shared source when a candidate is malformed or oversized", async () => {
+    const legacyKey = VESPER_STORAGE_KEYS.mediaCacheLegacyBlob;
+    const values = new Map<string, unknown>([[legacyKey, { old: true }]]);
+    let decodeCalls = 0;
+    const storage = {
+        get: async <T>(key: string) => values.get(key) as T | undefined,
+        set: async <T>(key: string, value: T) => { values.set(key, value); },
+        delete: async (key: string) => { values.delete(key); },
+        keys: async (prefix = "") => [...values.keys()].filter(key => key.startsWith(prefix))
+    };
+    const mediaValues = new Map<string, Blob>();
+    const media = {
+        get: async (key: string) => mediaValues.get(key),
+        set: async (key: string, blob: Blob) => { mediaValues.set(key, blob); },
+        delete: async (key: string) => { mediaValues.delete(key); }
+    };
+    const migration = createVesperLegacyBlobCacheMigration([{
+        oldKey: "bad", key: "bad-new", src: "https://media.example/bad.gif",
+        value: { dataUrl: "data:image/gif;base64,AQ$=" }
+    }], {
+        storage, media, decodeDataUrl: () => { decodeCalls++; return new Blob(["should not decode"]); },
+        now: () => 100, isRunCurrent: () => true, isLibraryLoaded: () => true
+    });
+    const result = await migration.run();
+    assert.equal(result.unreadable, 1);
+    assert.equal(result.cleanupDeferred, 1);
+    assert.equal(decodeCalls, 0);
+    assert.equal(values.has(legacyKey), true);
 });
