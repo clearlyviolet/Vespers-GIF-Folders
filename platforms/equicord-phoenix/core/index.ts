@@ -11,3 +11,4 @@ export * from "./backup";
 export * from "./json-stream";
 export * from "./backup-stream";
 export * from "./backup-stream-import";
+export * from "./backup-stream-export";

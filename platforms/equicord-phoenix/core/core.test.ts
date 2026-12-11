@@ -486,3 +486,51 @@ test("streaming backup import exposes accepted entries when a later parse error 
     assert.equal(plan.importedCount, 1);
     assert.equal(plan.folders.A[0].entry.shareSrc, "kept");
 });
+
+test("streaming backup export preserves v2 shape, folder order, and embedded-media stats", async () => {
+    const { createVesperBackupJsonStream } = await import("./backup-stream-export.js");
+    const folders = Object.fromEntries([
+        ["__proto__", [
+            { name: "One", shareSrc: "https://example.com/1", mediaSrc: "https://cdn.example.com/1.gif", addedAt: 10 },
+            { name: "Two", shareSrc: "https://example.com/2", mediaSrc: "https://cdn.example.com/2.gif", addedAt: 20 }
+        ]],
+        ["Empty", []]
+    ]);
+    const progress: number[] = [];
+    let completed: unknown;
+    const stream = createVesperBackupJsonStream({
+        folders,
+        exportedAt: 123,
+        getDataUrl: async entry => entry.name === "One" ? "data:image/gif;base64,R0lGODlh" : undefined,
+        onProgress: done => progress.push(done),
+        onComplete: stats => { completed = stats; }
+    });
+    const chunks: string[] = [];
+    for await (const chunk of stream.chunks) chunks.push(chunk);
+
+    const parsed = JSON.parse(chunks.join(""));
+    assert.equal(parsed.type, "GifFoldersExport");
+    assert.equal(parsed.version, 2);
+    assert.equal(parsed.exportedAt, 123);
+    assert.deepEqual(Object.keys(parsed.folders), ["__proto__", "Empty"]);
+    assert.equal(parsed.folders.__proto__[0].dataUrl, "data:image/gif;base64,R0lGODlh");
+    assert.equal("dataUrl" in parsed.folders.__proto__[1], false);
+    assert.deepEqual(parsed.folders.Empty, []);
+    assert.deepEqual(progress, [1, 2]);
+    assert.deepEqual(stream.getStats(), { embedded: 1, linkOnly: 1, total: 2 });
+    assert.deepEqual(completed, { embedded: 1, linkOnly: 1, total: 2 });
+    assert.ok(chunks.length > 5);
+});
+
+test("streaming backup export rejects invalid timestamps and propagates media callback errors", async () => {
+    const { createVesperBackupJsonStream } = await import("./backup-stream-export.js");
+    assert.throws(() => createVesperBackupJsonStream({ folders: {}, exportedAt: -1 }), /timestamp/);
+    const stream = createVesperBackupJsonStream({
+        folders: { A: [{ name: "One", shareSrc: "share", mediaSrc: "media", addedAt: 1 }] },
+        exportedAt: 1,
+        getDataUrl: async () => { throw new Error("cache read failed"); }
+    });
+    await assert.rejects(async () => {
+        for await (const _chunk of stream.chunks) { /* consume */ }
+    }, /cache read failed/);
+});
