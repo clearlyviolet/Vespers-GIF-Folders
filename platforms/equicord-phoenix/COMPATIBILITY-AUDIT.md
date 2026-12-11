@@ -98,13 +98,14 @@ Completed in this branch:
 2. Extracted portable library types, tolerant backup inspection, legacy entry normalization, and duplicate checks into `core/library.ts`.
 3. Extracted immutable folder CRUD, ordering, single/bulk move, and entry reorder operations into `core/folders.ts`.
 4. Extracted URL hashing, cache-budget parsing, metadata validation, legacy URL indexing, and LRU eviction planning into `core/media-cache.ts`.
-5. Documented backup, folder-operation, and cache compatibility behavior and a manual regression matrix in `core/README.md`.
-6. Recorded the host-coupled surface, persistent keys, migration invariants, and feature parity requirements in this audit.
+5. Extracted tolerant GIPHY response parsing, canonical share URL checks, and HTTPS analytics URL checks into `core/giphy.ts`.
+6. Documented backup, folder-operation, cache, and GIPHY compatibility behavior and a manual regression matrix in `core/README.md`.
+7. Recorded the host-coupled surface, persistent keys, migration invariants, and feature parity requirements in this audit.
 
 Still pending:
 
 1. Add executable tests once the repository's test/build harness for this isolated core is selected.
-2. Extract the remaining cache binary conversion/migration orchestration and GIPHY response handling into host-independent modules.
+2. Extract the remaining cache binary conversion/migration orchestration into host-independent modules.
 3. Wire the extracted core into platform editions only after regression tests can verify behavior is unchanged.
 
 ## Work intentionally blocked
