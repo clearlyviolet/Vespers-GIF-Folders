@@ -39,6 +39,8 @@ import {
     splitLegacyDataUrl
 } from "./media-cache-migration";
 
+import { selectVesperLibrarySource, VESPER_STORAGE_KEYS } from "./persistence";
+
 const gif = (id: string, shareSrc = `https://giphy.com/gifs/${id}`) => ({
     id,
     shareSrc,
@@ -208,4 +210,17 @@ test("legacy cache migration preserves flags and gates destructive cleanup", () 
         migrationStillCurrent: true,
         libraryLoaded: true
     }), false);
+});
+
+test("persistence contract preserves existing keys and legacy source precedence", () => {
+    assert.equal(VESPER_STORAGE_KEYS.library, "GifFolders_data_v3");
+    assert.equal(VESPER_STORAGE_KEYS.legacyLibraryV2, "GifFolders_data_v2");
+    assert.equal(VESPER_STORAGE_KEYS.legacyLibraryV1, "GifFolders_data");
+    assert.equal(VESPER_STORAGE_KEYS.mediaCacheDataPrefix, "GifFolders_media_data_v2:");
+
+    assert.equal(selectVesperLibrarySource({ A: [] }, { B: [] }, { C: [] }), "current");
+    assert.equal(selectVesperLibrarySource({}, { B: [] }, { C: [] }), "current");
+    assert.equal(selectVesperLibrarySource(undefined, { B: [] }, { C: [] }), "legacy-v2");
+    assert.equal(selectVesperLibrarySource(null, {}, { C: ["https://example.com/a.gif"] }), "legacy-v1");
+    assert.equal(selectVesperLibrarySource(undefined, {}, {}), "defaults");
 });
