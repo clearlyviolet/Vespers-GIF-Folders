@@ -40,7 +40,7 @@ import {
 } from "./media-cache-migration";
 
 import { selectVesperLibrarySource, VESPER_STORAGE_KEYS } from "./persistence";
-import { createVesperBackupEntry, createVesperBackupEnvelope, VESPER_BACKUP_TYPE, VESPER_BACKUP_VERSION } from "./backup";
+import { createVesperBackupEntry, createVesperBackupEnvelope, planVesperBackupFolderImport, VESPER_BACKUP_TYPE, VESPER_BACKUP_VERSION } from "./backup";
 
 const gif = (id: string, shareSrc = `https://giphy.com/gifs/${id}`) => ({
     id,
@@ -255,4 +255,37 @@ test("backup construction preserves the v2 interchange format", () => {
     const specialEnvelope = createVesperBackupEnvelope(specialFolders, 124);
     assert.equal(Object.hasOwn(specialEnvelope.folders, "__proto__"), true);
     assert.equal(specialEnvelope.folders["__proto__"].length, 1);
+});
+
+test("backup import planning regenerates IDs, timestamps entries, and skips folder duplicates", () => {
+    const existing = [gif("already", "https://giphy.com/gifs/existing")];
+    let id = 0;
+    let timestamp = 40;
+    const plan = planVesperBackupFolderImport(
+        existing,
+        [
+            { shareSrc: "https://giphy.com/gifs/existing", name: "duplicate" },
+            { originalSrc: "https://giphy.com/gifs/legacy", name: "legacy", dataUrl: "data:image/gif;base64,AA==" },
+            { src: "https://giphy.com/gifs/legacy", name: "duplicate incoming" },
+            { mediaSrc: "https://giphy.com/gifs/orphan" },
+            null
+        ],
+        () => `new-${++id}`,
+        () => "fallback",
+        () => timestamp++
+    );
+
+    assert.equal(plan.skippedDuplicates, 2);
+    assert.equal(plan.additions.length, 1);
+    assert.deepEqual(plan.additions[0], {
+        entry: {
+            id: "new-1",
+            shareSrc: "https://giphy.com/gifs/legacy",
+            mediaSrc: "https://giphy.com/gifs/legacy",
+            name: "legacy",
+            addedAt: 40
+        },
+        dataUrl: "data:image/gif;base64,AA=="
+    });
+    assert.equal(existing.length, 1);
 });
