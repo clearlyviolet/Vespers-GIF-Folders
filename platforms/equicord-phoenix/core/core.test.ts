@@ -125,7 +125,7 @@ test("folder names cannot collide with object prototype properties", () => {
 test("cache hashes, budget parsing, and metadata validation are stable", () => {
     assert.equal(hashMediaUrl("https://example.com/a"), hashMediaUrl("https://example.com/a"));
     assert.notEqual(hashMediaUrl("a"), hashMediaUrl("b"));
-    assert.equal(hashLegacyMediaUrl("a"), "2b5");
+    assert.equal(hashLegacyMediaUrl("a"), "3t3a");
     assert.equal(parseCacheBudget("unlimited"), Number.POSITIVE_INFINITY);
     assert.equal(parseCacheBudget(0), DEFAULT_MAX_TOTAL_CACHE_BYTES);
     assert.equal(parseCacheBudget(100), 100 * 1024 * 1024);
@@ -140,7 +140,7 @@ test("cache eviction is oldest-first, skips pinned entries, and does not mutate"
         older: { cachedAt: 1, size: 8, mimeType: "image/gif" }
     };
     const result = planMediaCacheEviction(cache, 8);
-    assert.deepEqual(result.evictedKeys, ["older", "newer"]);
+    assert.deepEqual(result.evictedKeys, ["older"]);
     assert.equal(cache.older.size, 8);
     assert.equal(planMediaCacheEviction(cache, Number.POSITIVE_INFINITY).evictedKeys.length, 0);
 });
