@@ -27,6 +27,7 @@ Import the host-independent surface from `index.ts`. The individual modules can 
   legacy URL compatibility, and same-folder duplicate checks.
 - `json-stream.ts`: incremental UTF-8 JSON value reader for large imports, reading one value at a time.
 - `backup-stream.ts`: streaming parser for the backup envelope; skips unknown root properties and delivers entries one at a time to host callbacks.
+- `backup-stream-import.ts`: creates a non-mutating import plan with folder-local URL deduplication, legacy entry normalization, and partial results when a late parse error interrupts the file.
 
 
 ## Running the regression suite
@@ -39,7 +40,7 @@ through `tsx`. Run this from the Vesper repository root with `tsx` available on 
 tsx --test platforms/equicord-phoenix/core/core.test.ts
 ```
 
-The 22-test suite covers backup parsing and streaming, legacy entry compatibility, duplicate semantics,
+The 25-test suite covers backup parsing and streaming, legacy entry compatibility, duplicate semantics,
 immutable folder operations, prototype-key folder names, cache hashing/budgets/
 eviction, hash collisions, GIPHY parsing and URL validation, legacy cache
 migration safety gates, persistence-key/migration precedence, v2 backup construction, and backup-import planning. It does not

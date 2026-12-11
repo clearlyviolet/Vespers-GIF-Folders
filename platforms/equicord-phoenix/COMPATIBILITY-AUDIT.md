@@ -109,7 +109,7 @@ Completed in this branch:
 5. Extracted tolerant GIPHY response parsing, canonical share URL checks, and HTTPS analytics URL checks into `core/giphy.ts`.
 6. Extracted host-independent legacy cache data-URL parsing, metadata normalization, migration metadata construction, unambiguous source resolution, and the legacy-deletion safety gate into `core/media-cache-migration.ts`.
 7. Added `core/index.ts` as the shared import surface.
-8. Added `core/core.test.ts` with 22 executable regression tests; all 22 pass in the local Equicord development workspace, with strict TypeScript checks passing for the core and tests.
+8. Added `core/core.test.ts` with 25 executable regression tests; all 25 pass in the local Equicord development workspace, with strict TypeScript checks passing for the core and tests.
 9. Fixed a prototype-key folder-name bug found by the tests (`constructor` and `__proto__` are now handled as ordinary names).
 10. Documented the regression suite command and coverage in `core/README.md`.
 11. Recorded the host-coupled surface, persistent keys, migration invariants, and feature parity requirements in this audit.
@@ -118,6 +118,7 @@ Completed in this branch:
 14. Extracted non-mutating backup-folder import planning, preserving legacy URL normalization, regenerated IDs, import-time timestamps, optional data URL handoff, and same-folder duplicate behavior.
 15. Extracted a host-independent incremental JSON stream reader with split-chunk UTF-8 handling, nested value scanning, delimiter/string escape handling, and malformed/truncated input checks.
 16. Added a streaming backup-envelope parser that preserves unknown-root-property tolerance, skips non-array folder values, rejects duplicate/missing folders properties, and hands entries to host callbacks one at a time. Host callbacks own normalization, deduplication, persistence, and partial-import policy.
+17. Added a streaming import planner that normalizes one entry at a time, preserves folder-local duplicate behavior and empty folders, safely handles special folder names, and returns accepted entries if a later parse error interrupts the stream.
 Still pending:
 
 1. Expand automated tests for edge cases and add CI wiring when the project chooses a repository-level test harness.

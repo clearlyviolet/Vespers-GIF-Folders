@@ -407,3 +407,82 @@ test("streaming backup parser propagates handler failures without hiding partial
     );
     assert.deepEqual(seen, [1, 2]);
 });
+
+
+test("streaming backup import plans entries incrementally with folder-local deduplication", async () => {
+    const { planVesperBackupStreamImport } = await import("./backup-stream-import.js");
+    const existing = Object.fromEntries([
+        ["A", [{ id: "old", shareSrc: "same", mediaSrc: "same", name: "old", addedAt: 1 }]]
+    ]);
+    let id = 0;
+    let timestamp = 100;
+    const json = JSON.stringify({
+        type: "GifFoldersExport",
+        folders: {
+            A: [
+                { shareSrc: "same", mediaSrc: "same" },
+                { originalSrc: "legacy", name: "Legacy", dataUrl: "data:image/gif;base64,R0lGODlh" },
+                { shareSrc: "legacy" },
+                { src: "new-url" },
+                { invalid: true }
+            ],
+            Empty: []
+        }
+    });
+    const plan = await planVesperBackupStreamImport(byteChunkStream(json, 5), {
+        existingFolders: existing,
+        createId: () => "new-" + (++id),
+        fallbackName: share => "fallback:" + share,
+        now: () => timestamp++
+    });
+
+    assert.deepEqual(plan.folderCount, 2);
+    assert.equal(plan.entryCount, 5);
+    assert.equal(plan.importedCount, 2);
+    assert.equal(plan.skippedDuplicates, 2);
+    assert.deepEqual(Object.keys(plan.folders), ["A", "Empty"]);
+    assert.deepEqual(plan.folders.Empty, []);
+    assert.deepEqual(plan.folders.A.map(item => item.entry.shareSrc), ["legacy", "new-url"]);
+    assert.deepEqual(plan.folders.A.map(item => item.entry.id), ["new-1", "new-2"]);
+    assert.deepEqual(plan.folders.A.map(item => item.entry.addedAt), [100, 101]);
+    assert.equal(plan.folders.A[0].dataUrl, "data:image/gif;base64,R0lGODlh");
+    assert.equal(plan.folders.A[0].entry.name, "Legacy");
+    assert.equal(plan.folders.A[1].entry.name, "fallback:new-url");
+    assert.equal(existing.A.length, 1);
+});
+
+test("streaming backup import safely supports special object-property folder names", async () => {
+    const { planVesperBackupStreamImport } = await import("./backup-stream-import.js");
+    const existing = Object.fromEntries([
+        ["constructor", []],
+        ["__proto__", []]
+    ]);
+    const plan = await planVesperBackupStreamImport(
+        byteChunkStream('{"folders":{"constructor":[{"shareSrc":"c"}],"__proto__":[{"shareSrc":"p"}]}}', 2),
+        {
+            existingFolders: existing,
+            createId: () => "id",
+            fallbackName: () => "unnamed",
+            now: () => 1
+        }
+    );
+    assert.deepEqual(Object.keys(plan.folders), ["constructor", "__proto__"]);
+    assert.equal(plan.importedCount, 2);
+});
+
+test("streaming backup import exposes accepted entries when a later parse error interrupts the file", async () => {
+    const { planVesperBackupStreamImport } = await import("./backup-stream-import.js");
+    const malformed = '{"folders":{"A":[{"shareSrc":"kept"},{"shareSrc":]}}';
+    const plan = await planVesperBackupStreamImport(byteChunkStream(malformed, 4), {
+        existingFolders: {},
+        createId: () => "partial-id",
+        fallbackName: () => "fallback",
+        now: () => 50
+    });
+    assert.equal(plan.complete, false);
+    assert.match(String(plan.error), /Expected JSON value|Unexpected end|Mismatched/);
+    assert.equal(plan.folderCount, 1);
+    assert.equal(plan.entryCount, 1);
+    assert.equal(plan.importedCount, 1);
+    assert.equal(plan.folders.A[0].entry.shareSrc, "kept");
+});
